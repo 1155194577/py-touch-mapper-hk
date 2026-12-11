@@ -63,8 +63,12 @@ export function printIssues(p) {
   const circleRect=(o,x0,y0,x1,y1)=>Math.hypot(o.x-Math.max(x0,Math.min(x1,o.x)),o.y-Math.max(y0,Math.min(y1,o.y)))<o.width/2;
   for(const n of p.objects.filter(o=>o.kind==='nfc'&&!o.embedded&&o.opening==='top')) {
     for(const r of p.objects.filter(o=>!['nfc'].includes(o.kind)&&!(o.kind==='touch'&&o.pocket))) {
-      const a=r.rotation*Math.PI/180,w=Math.abs(Math.cos(a))*r.width+Math.abs(Math.sin(a))*r.depth,d=Math.abs(Math.sin(a))*r.width+Math.abs(Math.cos(a))*r.depth;
-      if(circleRect(n,r.x-w/2,r.y-d/2,r.x+w/2,r.y+d/2)) {issues.push(`${n.name}: top opening overlaps ${r.name}. Move it clear of relief or use an underside pocket.`);break;}
+      const a=r.rotation*Math.PI/180,dx=n.x-r.x,dy=n.y-r.y;
+      const local={x:dx*Math.cos(a)+dy*Math.sin(a),y:-dx*Math.sin(a)+dy*Math.cos(a),width:n.width};
+      const overlaps=['landmark','touch'].includes(r.kind)
+        ? Math.hypot(dx,dy)<(n.width+r.width)/2
+        : circleRect(local,-r.width/2,-r.depth/2,r.width/2,r.depth/2);
+      if(overlaps) {issues.push(`${n.name}: top opening overlaps ${r.name}. Move it clear of relief or use an underside pocket.`);break;}
     }
   }
   for(const n of p.objects.filter(o=>o.kind==='nfc'&&o.embedded)) {

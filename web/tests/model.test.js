@@ -26,6 +26,14 @@ test('top openings cannot be sealed by relief and embedded floors cannot meet wi
   assert.ok(printIssues(blank([e,t])).some(i=>i.includes('breaches')));
 });
 function blank(objects=[]) {return {schema:1,title:'Geometry',width:100,depth:80,base:3,objects};}
+test('top NFC checks use rotated relief and round landmark footprints, not bounding-box corners',()=>{
+  const n={...feature('nfc',30,60),opening:'top'},path={...feature('path',50,40),rotation:45};
+  assert.deepEqual(printIssues(blank([n,path])),[]);
+  n.x=50;n.y=40;assert.ok(printIssues(blank([n,path])).some(i=>i.includes('top opening')));
+  const landmark={...feature('landmark',40,40),width:20,depth:20};
+  n.x=58;n.y=58;assert.deepEqual(printIssues(blank([n,landmark])),[]);
+  n.x=55;n.y=55;assert.ok(printIssues(blank([n,landmark])).some(i=>i.includes('top opening')));
+});
 test('STL fusion subtracts a real open underside NFC cavity and emits binary triangles',async()=>{
   const o=feature('nfc',40,40);o.width=o.depth=20;o.height=2;
   const {mesh,volume}=await makeSolid(blank([o]));
