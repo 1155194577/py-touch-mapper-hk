@@ -21,6 +21,9 @@ test('Traditional Chinese dictionary readings can be reviewed and corrected with
   const translated=translateBraille('入口');assert.equal(translated.reading,'jap6 hau2');assert.equal(translated.cells,'⠚⠢⠄⠓⠡⠁');
   assert.equal(translateBraille('入口','jap6 hau2').cells,translated.cells);
   assert.equal(translateBraille('A12').cells,'⠠⠁⠼⠁⠃');
+  assert.equal(translateBraille('入口 A12。','jap6 hau2').cells,'⠚⠢⠄⠓⠡⠁ ⠠⠁⠼⠁⠃⠿ ');
+  assert.throws(()=>translateBraille('入口 A12','jap6'),/one Jyutping/);
+  assert.throws(()=>translateBraille('入口','jap6 hau2 hau2'),/one Jyutping/);
   assert.throws(()=>translateBraille('🙂'),/No Braille reading/);
 });
 test('raised dots use fixed spacing, wrap and add actual positive-volume relief to STL',async()=>{

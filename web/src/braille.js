@@ -24,13 +24,15 @@ export function syllableToBraille(jyutping) {
 export function translateBraille(text, override='') {
   if(!text.trim())throw Error('Enter a Braille label.');
   if(text.length>120)throw Error('Keep Braille labels within 120 characters.');
-  if(override.trim()) {
-    const syllables=override.trim().split(/\s+/);
-    return {cells:syllables.map(syllableToBraille).join(''),reading:syllables.join(' ')};
-  }
+  const syllables=override.trim()?override.trim().split(/\s+/):null;
+  let syllableIndex=0;
   let cells='',reading=[],number=false;
   for(const [character,jyutping] of ToJyutping.getJyutpingList(text)) {
-    if(jyutping){cells+=syllableToBraille(jyutping);reading.push(jyutping);number=false;continue;}
+    if(jyutping){
+      const corrected=syllables?syllables[syllableIndex++]:jyutping;
+      if(!corrected)throw Error('Enter one Jyutping syllable for each Chinese character.');
+      cells+=syllableToBraille(corrected);reading.push(corrected);number=false;continue;
+    }
     for(const c of character) {
       if(/[0-9]/.test(c)){if(!number)cells+='⠼';cells+=LETTERS['jabcdefghi'[Number(c)]];number=true;continue;}
       if(number&&/[a-j]/i.test(c))cells+='⠰';
@@ -38,9 +40,11 @@ export function translateBraille(text, override='') {
       if(/[a-z]/i.test(c)){cells+=(c===c.toUpperCase()?'⠠':'')+LETTERS[c.toLowerCase()];continue;}
       if(/\s/.test(c)){cells+=' ';continue;}
       if(PUNCT[c]){cells+=PUNCT[c];continue;}
+      if(/\p{Script=Han}/u.test(c)&&syllables?.[syllableIndex]){const corrected=syllables[syllableIndex++];cells+=syllableToBraille(corrected);reading.push(corrected);continue;}
       throw Error(`No Braille reading for “${c}”. Enter its Cantonese Jyutping or remove it.`);
     }
   }
+  if(syllables&&syllableIndex!==syllables.length)throw Error('Enter one Jyutping syllable for each Chinese character; letters and numbers stay unchanged.');
   return {cells,reading:reading.join(' ')};
 }
 export function brailleLayout(text, override='', columns=24) {
