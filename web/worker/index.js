@@ -1,0 +1,85 @@
+import { DurableObject } from 'cloudflare:workers';
+import { sampleProject, validateProject, applyOperation } from '../src/model.js';
+
+const json = (body, status=200) => Response.json(body,{status,headers:{'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
+const MAX_ASSET=5*1024*1024;
+export default {
+  async fetch(request,env) {
+    const url=new URL(request.url);
+    try {
+      if (url.pathname==='/api/projects' && request.method==='POST') {
+        const id=crypto.randomUUID().replaceAll('-','');
+        return env.PROJECTS.getByName(id).fetch(new Request('https://project/init',{method:'POST',body:JSON.stringify({id})}));
+      }
+      const match=url.pathname.match(/^\/api\/projects\/([a-f0-9]{32})(\/.*)?$/);
+      if (match) {
+        if (request.headers.get('Upgrade')==='websocket' && request.headers.get('Origin')!==url.origin) return json({error:'Origin not allowed'},403);
+        const forwarded=new URL(request.url);forwarded.pathname=match[2]||'/';
+        return env.PROJECTS.getByName(match[1]).fetch(new Request(forwarded,request));
+      }
+      if (url.pathname.startsWith('/api/')) return json({error:'Not found'},404);
+      const response=await env.ASSETS.fetch(request);
+      const headers=new Headers(response.headers);headers.set('Referrer-Policy','no-referrer');headers.set('X-Content-Type-Options','nosniff');
+      return new Response(response.body,{status:response.status,headers});
+    } catch(error) { return json({error:error.message || 'Request failed'},400); }
+  }
+};
+export class MapProject extends DurableObject {
+  constructor(ctx,env) {super(ctx,env);this.ctx=ctx;ctx.blockConcurrencyWhile(async()=>{this.data=await ctx.storage.get('project');});}
+  broadcast() {
+    const sockets=this.ctx.getWebSockets();
+    const peers=sockets.map(ws=>ws.deserializeAttachment()).filter(Boolean);
+    const message=JSON.stringify({type:'state',...this.data,peers});
+    for(const ws of sockets) {try{ws.send(message);}catch{}}
+  }
+  async fetch(request) {
+    const url=new URL(request.url);
+    if(url.pathname==='/init' && request.method==='POST') {
+      if(this.data) return json({error:'Already exists'},409);
+      const {id}=await request.json();this.data={id,revision:0,project:sampleProject(),updatedAt:Date.now()};
+      await this.ctx.storage.put('project',this.data);return json(this.data,201);
+    }
+    if(!this.data) return json({error:'Project not found. Create a new project to begin.'},404);
+    if(url.pathname==='/socket' && request.headers.get('Upgrade')==='websocket') {
+      const pair=new WebSocketPair();this.ctx.acceptWebSocket(pair[1]);
+      pair[1].serializeAttachment({id:crypto.randomUUID(),name:(url.searchParams.get('name')||'Designer').slice(0,30)});
+      this.broadcast();return new Response(null,{status:101,webSocket:pair[0]});
+    }
+    if(url.pathname==='/' && request.method==='GET') return json(this.data);
+    const asset=url.pathname.match(/^\/assets\/([a-f0-9-]{36})$/);
+    if(asset && request.method==='PUT') {
+      const size=Number(request.headers.get('Content-Length'));
+      if(size>MAX_ASSET) return json({error:'STL limit is 5 MB'},413);
+      const buffer=await request.arrayBuffer();if(buffer.byteLength>MAX_ASSET)return json({error:'STL limit is 5 MB'},413);
+      const previous=await this.ctx.storage.get(`asset:${asset[1]}:count`);
+      if(previous) return json({error:'Asset already exists'},409);
+      const count=await this.ctx.storage.get('assetCount')||0;
+      if(count>=10) return json({error:'Up to 10 STL imports per project'},400);
+      const chunks=Math.ceil(buffer.byteLength/64000);
+      const entries={assetCount:count+1,[`asset:${asset[1]}:count`]:chunks};
+      for(let i=0;i<chunks;i++)entries[`asset:${asset[1]}:${i}`]=buffer.slice(i*64000,(i+1)*64000);
+      await this.ctx.storage.put(entries);return json({ok:true});
+    }
+    if(asset && request.method==='GET') {
+      const n=await this.ctx.storage.get(`asset:${asset[1]}:count`);if(!n)return json({error:'STL not found'},404);
+      const values=await this.ctx.storage.get(Array.from({length:n},(_,i)=>`asset:${asset[1]}:${i}`));
+      return new Response(new Blob(Array.from({length:n},(_,i)=>values.get(`asset:${asset[1]}:${i}`))),{headers:{'Content-Type':'application/octet-stream','Cache-Control':'private, max-age=3600'}});
+    }
+    return json({error:'Not found'},404);
+  }
+  async webSocketMessage(ws,message) {
+    try {
+      if(typeof message!=='string' || message.length>64000)throw Error('Edit is too large.');
+      const op=JSON.parse(message);
+      // Each field/object operation is serialized by the Durable Object; independent edits never replace the whole document.
+      await this.ctx.blockConcurrencyWhile(async()=>{
+        const project=validateProject(applyOperation(this.data.project,op));
+        const next={...this.data,project,revision:this.data.revision+1,updatedAt:Date.now()};
+        await this.ctx.storage.put('project',next);this.data=next;
+      });
+      this.broadcast();
+    } catch(error) {ws.send(JSON.stringify({type:'error',message:error.message}));}
+  }
+  webSocketClose(ws,code,reason) {try{ws.close(code===1006?1000:code,reason);}catch{}this.broadcast();}
+  webSocketError(ws) {try{ws.close(1011,'Connection error');}catch{}this.broadcast();}
+}

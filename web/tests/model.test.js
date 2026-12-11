@@ -1,0 +1,44 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { sampleProject,feature,validateProject,applyOperation,printIssues } from '../src/model.js';
+import { makeSolid,binarySTL,makeCovers,hardwareManifest } from '../src/export.js';
+
+test('sample validates and fits the print canvas',()=>{const p=sampleProject();assert.equal(validateProject(p),p);assert.deepEqual(printIssues(p),[]);});
+test('independent collaborative edits merge without overwriting another object or field',()=>{
+  const p=sampleProject(),a=p.objects[0].id,b=p.objects[1].id;
+  const next=applyOperation(applyOperation(applyOperation(p,{type:'patch',id:a,patch:{name:'New path'}}),{type:'patch',id:b,patch:{height:2}}),{type:'patch',id:a,patch:{x:40}});
+  assert.equal(next.objects[0].name,'New path');assert.equal(next.objects[0].x,40);assert.equal(next.objects[1].height,2);
+});
+test('invalid dimensions and overflowing/unsupported edits are rejected',()=>{
+  const p=sampleProject();assert.throws(()=>applyOperation(p,{type:'settings',patch:{width:NaN}}));
+  assert.throws(()=>applyOperation(p,{type:'add',object:{...feature('touch'),roof:-1}}));
+  p.objects[0].rotation=90;p.objects[0].x=0;assert.ok(printIssues(p).length);
+});
+test('duplicate touch GPIO and unusable tag covers are flagged',()=>{
+  const p=sampleProject();p.objects.push({...feature('touch',40,60),channel:'4'});assert.ok(printIssues(p).some(i=>i.includes('GPIO')));
+  const n=p.objects.find(o=>o.kind==='nfc');n.capThickness=n.height;assert.ok(printIssues(p).some(i=>i.includes('tag behind')));
+});
+function blank(objects=[]) {return {schema:1,title:'Geometry',width:100,depth:80,base:3,objects};}
+test('STL fusion subtracts a real open underside NFC cavity and emits binary triangles',async()=>{
+  const o=feature('nfc',40,40);o.width=o.depth=20;o.height=2;
+  const {mesh,volume}=await makeSolid(blank([o]));
+  assert.ok(Math.abs(volume-(100*80*3-Math.PI*100*2))<2);
+  const stl=binarySTL(mesh);assert.equal(stl.byteLength,84+mesh.triVerts.length/3*50);
+});
+test('embedded NFC keeps both floor and roof and computes slicer pause guidance',async()=>{
+  const o={...feature('nfc',40,40),width:20,depth:20,height:1.2,embedded:true,floor:0.8};
+  const p=blank([o]),{volume}=await makeSolid(p);
+  assert.ok(Math.abs(volume-(24000-Math.PI*100*1.2))<2);
+  const plan=hardwareManifest(p,0.2).features[0];assert.equal(plan.cavityTop,2);assert.equal(plan.pauseBeforeLayer,11);
+});
+test('touch pads cut underside pockets and channels without adding a raised pad',async()=>{
+  const o={...feature('touch',50,40),width:20,depth:20,channel:'4'};
+  const {mesh,volume}=await makeSolid(blank([o]));assert.ok(volume<24000-Math.PI*100*1.9);
+  let maxZ=0;for(let i=2;i<mesh.vertProperties.length;i+=mesh.numProp)maxZ=Math.max(maxZ,mesh.vertProperties[i]);assert.equal(maxZ,3);
+});
+test('glue-in covers are separate printable solids with diametral clearance',async()=>{
+  const o={...feature('nfc',40,40),width:20,depth:20},mesh=await makeCovers(blank([o]));
+  let xMin=Infinity,xMax=-Infinity,maxZ=0;for(let i=0;i<mesh.vertProperties.length;i+=mesh.numProp){xMin=Math.min(xMin,mesh.vertProperties[i]);xMax=Math.max(xMax,mesh.vertProperties[i]);maxZ=Math.max(maxZ,mesh.vertProperties[i+2]);}
+  assert.ok(Math.abs(xMax-xMin-19.7)<0.001);assert.ok(Math.abs(maxZ-0.6)<0.001);
+});
+test('full sample fuses to a valid positive-volume solid',async()=>{const result=await makeSolid(sampleProject());assert.ok(result.volume>200*160*2);assert.ok(result.triangles>100);});
