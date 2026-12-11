@@ -20,7 +20,7 @@ export function sampleProject() {
 }
 const finite = (n,min,max) => typeof n === 'number' && Number.isFinite(n) && n >= min && n <= max;
 export function validateProject(p) {
-  if(JSON.stringify(p).length>1500000)throw Error('Project data limit is 1.5 MB.');
+  if(new TextEncoder().encode(JSON.stringify(p)).byteLength>900000)throw Error('Project data limit is 900 KB.');
   if (!p || p.schema !== 1 || typeof p.title !== 'string' || !p.title.trim() || p.title.length > 100) throw Error('Enter a project title (1–100 characters).');
   if (!finite(p.width,40,400) || !finite(p.depth,40,400) || !finite(p.base,1,10)) throw Error('Map size must be 40–400 mm, with a 1–10 mm base.');
   if (!Array.isArray(p.objects) || p.objects.length > 150) throw Error('A project supports up to 150 features.');
