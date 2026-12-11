@@ -20,7 +20,7 @@ function NumberField({label,value,onChange,min=0.2,max=400,step=0.1,suffix='mm'}
 }
 function CollaborativeText({value,onCommit,...props}) {
   const [draft,setDraft]=useState(null);
-  return <TextField {...props} value={draft??value} onChange={e=>setDraft(e.target.value)} onBlur={()=>{if(draft!==null&&draft!==value)onCommit(draft);setDraft(null);}}/>;
+  return <TextField {...props} value={draft?.value??value} onChange={e=>{const next=e.target.value;setDraft(current=>({initial:current?.initial??value,value:next}));}} onBlur={()=>{if(draft!==null&&draft.value!==draft.initial&&draft.value!==value)onCommit(draft.value);setDraft(null);}}/>;
 }
 function App() {
   const {project,id,status,peers,error,setError,send,name,setName}=useProject();
