@@ -13,7 +13,8 @@ function PocketBase({project,onSelect}) {
     // The base preview has the same Boolean pocket/channel cuts as the STL.
     // Relief remains separate so features can still be selected independently.
     setGeometry(null);
-    const timer=setTimeout(()=>makeSolid({...project,objects:project.objects.filter(o=>o.kind==='nfc'||(o.kind==='touch'&&o.pocket))}).then(({mesh})=>{
+    // GPIO assignments do not change geometry or invalidate the cavity preview.
+    const timer=setTimeout(()=>makeSolid({...project,objects:project.objects.filter(o=>o.kind==='nfc'||(o.kind==='touch'&&o.pocket)).map(o=>({...o,channel:''}))}).then(({mesh})=>{
       g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(mesh.vertProperties),mesh.numProp));g.setIndex(new THREE.BufferAttribute(new Uint32Array(mesh.triVerts),1));g.computeVertexNormals();
       if(active)setGeometry(g);else g.dispose();
     }).catch(()=>{}),200);
