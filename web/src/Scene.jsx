@@ -37,20 +37,26 @@ function ObjectMesh({o,base,selected,onSelect,onHover,projectId,showLabels,label
     {o.kind==='nfc'?<>
       <mesh position={[0,0,0.13]}><ringGeometry args={[o.width/2-0.7,o.width/2,64]}/><meshStandardMaterial color={color} side={THREE.DoubleSide}/></mesh>
       <mesh position={[0,0,0.08]}><circleGeometry args={[o.width/2-0.8,64]}/><meshStandardMaterial color={color} transparent opacity={o.embedded?0.12:0.4} side={THREE.DoubleSide}/></mesh>
-      <Html portal={labelPortal} occlude center position={[0,0,0.5]} pointerEvents="none"><span className="nfc-symbol">N</span></Html>
+      <Html portal={labelPortal} center position={[0,0,0.5]} pointerEvents="none"><span className="nfc-symbol">N</span></Html>
     </>:o.kind==='touch'||o.kind==='landmark'?<mesh castShadow receiveShadow position={[0,0,o.kind==='touch'&&o.pocket?0.1:o.height/2]} rotation={[Math.PI/2,0,0]}>
       <cylinderGeometry args={[o.width/2,o.width/2,o.kind==='touch'&&o.pocket?0.2:o.height,64]}/><meshStandardMaterial color={color} roughness={0.7}/>
     </mesh>:o.kind==='imported'?<Imported object={o} projectId={projectId}/>:<mesh castShadow receiveShadow position={[0,0,o.height/2]}>
       <boxGeometry args={[o.width,o.depth,o.height]}/><meshStandardMaterial color={color} roughness={0.85}/>
     </mesh>}
     {selected && <Line points={[[-o.width/2-1,-o.depth/2-1,0.4],[o.width/2+1,-o.depth/2-1,0.4],[o.width/2+1,o.depth/2+1,0.4],[-o.width/2-1,o.depth/2+1,0.4],[-o.width/2-1,-o.depth/2-1,0.4]]} color="#156b59" lineWidth={1.5} dashed dashSize={2} gapSize={1}/>}
-    {showLabels && o.kind!=='path' && <Html portal={labelPortal} occlude center position={[0,0,(o.kind==='nfc'?1:o.height)+3]} pointerEvents="none"><div className={`map-label ${selected?'selected':''}`}>{o.name}</div></Html>}
+    {showLabels && o.kind!=='path' && <Html portal={labelPortal} center position={[0,0,(o.kind==='nfc'?1:o.height)+3]} pointerEvents="none"><div className={`map-label ${selected?'selected':''}`}>{o.name}</div></Html>}
   </group>;
 }
 function World({project,selected,onSelect,onHover,projectId,showLabels,topView,resetKey,labelPortal}) {
   const controls=useRef(),ground=useRef(),{size}=useThree();const {width:w,depth:d,base}=project;
   const lowerTarget=useMemo(()=>{const target=new THREE.Object3D();target.position.set(w/2,d/2,0);return target;},[w,d]);
-  useFrame(({camera})=>{if(ground.current)ground.current.visible=camera.position.z>=0;});
+  useFrame(({camera})=>{
+    if(ground.current)ground.current.visible=camera.position.z>=0;
+    // These are top-surface annotations, not geometry. Hide them as a group
+    // underneath without per-label raycasts through potentially large STLs or
+    // cached occlusion that becomes stale when another feature moves.
+    if(labelPortal.current)labelPortal.current.style.visibility=camera.position.z>=base?'visible':'hidden';
+  });
   useEffect(()=>{if(controls.current){
     // Sample current heights on a reframe; ordinary edits preserve pan and zoom.
     const relief=Math.max(0,...project.objects.map(o=>o.kind==='nfc'||(o.kind==='touch'&&o.pocket)?0:o.height));
