@@ -6,7 +6,9 @@ export async function places(request,url,env) {
     if(url.pathname==='/api/places') {
       const query=(url.searchParams.get('q')||'').trim();if(query.length<2||query.length>200)throw Error('Enter an address or place name.');
       const upstream=new URL('https://nominatim.openstreetmap.org/search');
-      upstream.search=new URLSearchParams({q:query,format:'jsonv2',limit:'5',countrycodes:'hk','accept-language':'zh-HK,en'});
+      // Nominatim indexes Hong Kong places under China; countrycodes=hk
+      // incorrectly returns no matches. Bound the search geographically.
+      upstream.search=new URLSearchParams({q:query,format:'jsonv2',limit:'5',viewbox:'113.8,22.6,114.5,22.1',bounded:'1','accept-language':'zh-HK,en'});
       const r=await fetch(upstream,{headers,signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error('Address search is busy. Try again or upload a floor plan.');
       const data=await r.json();
       return Response.json(data.map(p=>({name:p.display_name,lat:Number(p.lat),lon:Number(p.lon)})));
