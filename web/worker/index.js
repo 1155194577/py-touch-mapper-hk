@@ -8,6 +8,11 @@ export default {
     const url=new URL(request.url);
     try {
       if (url.pathname==='/api/projects' && request.method==='POST') {
+        const origin=request.headers.get('Origin');
+        if(origin && origin!==url.origin)return json({error:'Origin not allowed'},403);
+        const ip=request.headers.get('CF-Connecting-IP')||'local';
+        const allowed=await env.CREATION_LIMIT.limit({key:`touch-studio-create:${ip}`});
+        if(!allowed.success)return json({error:'Too many new projects. Please wait one minute.'},429);
         const id=crypto.randomUUID().replaceAll('-','');
         return env.PROJECTS.getByName(id).fetch(new Request('https://project/init',{method:'POST',body:JSON.stringify({id})}));
       }
