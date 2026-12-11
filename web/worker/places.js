@@ -1,0 +1,23 @@
+const headers={'User-Agent':'TouchMapperStudio/1.0 (https://github.com/1155194577/py-touch-mapper-hk)','Accept':'application/json'};
+export async function places(request,url,env) {
+  const limited=await env.CREATION_LIMIT.limit({key:`places:${request.headers.get('CF-Connecting-IP')||'local'}`});
+  if(!limited.success)return Response.json({error:'Please wait a minute before searching again.'},{status:429});
+  try {
+    if(url.pathname==='/api/places') {
+      const query=(url.searchParams.get('q')||'').trim();if(query.length<2||query.length>200)throw Error('Enter an address or place name.');
+      const upstream=new URL('https://nominatim.openstreetmap.org/search');
+      upstream.search=new URLSearchParams({q:query,format:'jsonv2',limit:'5',countrycodes:'hk','accept-language':'zh-HK,en'});
+      const r=await fetch(upstream,{headers,signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error('Address search is busy. Try again or upload a floor plan.');
+      const data=await r.json();
+      return Response.json(data.map(p=>({name:p.display_name,lat:Number(p.lat),lon:Number(p.lon)})));
+    }
+    const lat=Number(url.searchParams.get('lat')),lon=Number(url.searchParams.get('lon'));
+    if(!Number.isFinite(lat)||!Number.isFinite(lon)||lat<22.1||lat>22.6||lon<113.8||lon>114.5)throw Error('Choose a location in Hong Kong.');
+    const dy=120/111320,dx=150/(111320*Math.cos(lat*Math.PI/180));
+    const bbox=[lat-dy,lon-dx,lat+dy,lon+dx].join(',');
+    const query=`[out:json][timeout:12];(way[building](${bbox});way[highway](${bbox}););out geom;`;
+    const r=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',headers:{...headers,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({data:query}),signal:AbortSignal.timeout(16000)});
+    if(!r.ok)throw Error('Map data is busy. Try again or use a floor plan.');
+    const data=await r.json();return Response.json({elements:data.elements||[]});
+  } catch(e){return Response.json({error:e.name==='TimeoutError'?'Map service timed out. Try again or upload a floor plan.':e.message},{status:502});}
+}
