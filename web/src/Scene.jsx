@@ -33,7 +33,7 @@ function World({project,selected,onSelect,onHover,projectId,showLabels,topView,r
   const controls=useRef(),{size}=useThree();const {width:w,depth:d,base}=project;
   useEffect(()=>{if(controls.current){
     // Sample current heights on a reframe; ordinary edits preserve pan and zoom.
-    const relief=Math.max(0,...project.objects.map(o=>['nfc','touch'].includes(o.kind)?0:o.height));
+    const relief=Math.max(0,...project.objects.map(o=>o.kind==='nfc'||(o.kind==='touch'&&o.pocket)?0:o.height));
     const c=controls.current,camera=c.object;
     const halfVertical=THREE.MathUtils.degToRad(camera.fov/2);
     const halfHorizontal=Math.atan(Math.tan(halfVertical)*size.width/Math.max(1,size.height));
