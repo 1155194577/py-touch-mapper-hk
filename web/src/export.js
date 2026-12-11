@@ -1,7 +1,7 @@
 import Module from 'manifold-3d';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { printIssues } from './model.js';
+import { printIssues, printWarnings, touchCover } from './model.js';
 let modulePromise,wasmUrl;
 export const configureManifold=url=>{wasmUrl=url;};
 export const getManifold=()=>modulePromise ||= Module(wasmUrl?{locateFile:()=>wasmUrl}:{}).then(m=>{m.setup();return m;});
@@ -62,5 +62,7 @@ export function download(data,filename,type='application/octet-stream') {
   const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a');a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
 export function hardwareManifest(project,layerHeight=0.2) {
-  return {schema:1,title:project.title,units:'mm',layerHeight,notes:['STL does not contain pause commands. Add pauses in your slicer and inspect the toolpath preview.','Pause after completing the cavity, before the first roof extrusion. Adaptive layers and first-layer height change layer numbers.','NFC and touch areas are geometry only. Use suitable tags, conductive material/wiring, firmware and audio content; validate with blind users.'],features:project.objects.filter(o=>['nfc','touch'].includes(o.kind)).map(o=>({...o,cavityTop:o.kind==='nfc'&&o.embedded?o.floor+o.height:null,pauseBeforeLayer:o.kind==='nfc'&&o.embedded?Math.floor((o.floor+o.height+0.00001)/layerHeight)+1:null}))};
+  const hardware=project.objects.filter(o=>['nfc','touch'].includes(o.kind));
+  const duplicatePins=[...new Set(hardware.filter(o=>o.kind==='touch'&&o.channel&&hardware.some(t=>t.id!==o.id&&t.kind==='touch'&&t.channel===o.channel)).map(o=>o.channel))];
+  return {schema:1,title:project.title,units:'mm',layerHeight,printIssues:printIssues(project),warnings:printWarnings(project),duplicatePins,notes:['STL does not contain pause commands. Add pauses in your slicer and inspect the toolpath preview.','Pause after completing the cavity, before the first roof extrusion. Adaptive layers and first-layer height change layer numbers.','Glue each cover with its outer face seated flush to the map surface; do not push it into the tag space.','NFC and touch areas are geometry only. Use suitable tags, conductive material/wiring, firmware and audio content; validate with blind users.'],features:hardware.map(o=>({...o,roof:o.kind==='nfc'?Number((o.embedded?project.base-o.floor-o.height:o.opening==='bottom'?project.base-o.height:0).toFixed(6)):o.roof,pinStatus:o.kind==='touch'?(o.channel?(duplicatePins.includes(o.channel)?'Duplicate GPIO':'Assigned'):'Not assigned'):null,effectivePlastic:o.kind==='touch'?touchCover(project,o):null,cavityTop:o.kind==='nfc'&&o.embedded?o.floor+o.height:null,pauseBeforeLayer:o.kind==='nfc'&&o.embedded?Math.floor((o.floor+o.height+0.00001)/layerHeight)+1:null}))};
 }

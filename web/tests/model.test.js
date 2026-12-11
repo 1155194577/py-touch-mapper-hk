@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sampleProject,feature,validateProject,applyOperation,printIssues } from '../src/model.js';
+import { sampleProject,feature,validateProject,applyOperation,printIssues,printWarnings,touchCover } from '../src/model.js';
 import { makeSolid,binarySTL,makeCovers,hardwareManifest } from '../src/export.js';
 
 test('sample validates and fits the print canvas',()=>{const p=sampleProject();assert.equal(validateProject(p),p);assert.deepEqual(printIssues(p),[]);});
@@ -57,3 +57,32 @@ test('glue-in covers are separate printable solids with diametral clearance',asy
   assert.ok(Math.abs(xMax-xMin-19.7)<0.001);assert.ok(Math.abs(maxZ-0.6)<0.001);
 });
 test('full sample fuses to a valid positive-volume solid',async()=>{const result=await makeSolid(sampleProject());assert.ok(result.volume>200*160*2);assert.ok(result.triangles>100);});
+
+test('preflight rejects thick plastic over a touch pad, including rotated relief',async()=>{
+  const t=feature('touch',50,40),b={...feature('building',50,40),height:9,rotation:45};
+  assert.equal(touchCover(blank([t,b]),t),10);
+  assert.ok(printIssues(blank([t,b])).some(i=>i.includes('10 mm')));
+  await assert.rejects(makeSolid(blank([t,b])),/effective plastic/);
+  b.x=90;b.y=70;assert.equal(touchCover(blank([t,b]),t),1);
+});
+test('NFC fit slack and plan roof agree with the exported solid',async()=>{
+  const n={...feature('nfc',40,40),height:2.4};assert.equal(n.width,25.4);
+  const p=blank([n]),plan=hardwareManifest(p).features[0];assert.equal(plan.roof,0.6);
+  const {volume}=await makeSolid(p);assert.ok(Math.abs(volume-(24000-Math.PI*(25.4/2)**2*2.4))<4);
+  n.embedded=true;n.floor=0.8;n.height=1.6;assert.equal(hardwareManifest(p).features[0].roof,0.6);
+  n.height=2;assert.ok(printIssues(p).some(i=>i.includes('0.4 mm of roof')));
+});
+
+test('a 0.4 mm embedded roof on a 2.8 mm base is printable despite floating point rounding',async()=>{
+  const n={...feature('nfc',40,40),embedded:true,floor:0.8,height:1.6},p={...blank([n]),base:2.8};
+  assert.deepEqual(printIssues(p),[]);assert.equal(hardwareManifest(p).features[0].roof,0.4);
+  const {volume}=await makeSolid(p);assert.ok(volume>0);
+  n.height=1.61;assert.ok(printIssues(p).some(i=>i.includes('0.4 mm of roof')));
+});
+test('underside NFC overlap warns without blocking a valid cut, and pin conflicts are explicit in JSON',()=>{
+  const n=feature('nfc',40,40),b=feature('building',40,40),t=feature('touch',75,40);
+  const p=blank([n,b,t]);assert.ok(printWarnings(p).some(i=>i.includes('overlaps raised feature')));assert.deepEqual(printIssues(p),[]);
+  assert.equal(hardwareManifest(p).features[1].pinStatus,'Not assigned');
+  t.channel='4';p.objects.push({...feature('touch',75,65),channel:'4'});
+  const plan=hardwareManifest(p);assert.deepEqual(plan.duplicatePins,['4']);assert.equal(plan.features[1].pinStatus,'Duplicate GPIO');
+});
