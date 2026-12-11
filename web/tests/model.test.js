@@ -19,6 +19,12 @@ test('duplicate touch GPIO and unusable tag covers are flagged',()=>{
   const p=sampleProject();p.objects.push({...feature('touch',40,60),channel:'4'});assert.ok(printIssues(p).some(i=>i.includes('GPIO')));
   const n=p.objects.find(o=>o.kind==='nfc');n.capThickness=n.height;assert.ok(printIssues(p).some(i=>i.includes('tag behind')));
 });
+test('top openings cannot be sealed by relief and embedded floors cannot meet wire cuts',()=>{
+  const n={...feature('nfc',50,40),embedded:false,opening:'top'},b=feature('building',50,40);
+  assert.ok(printIssues(blank([n,b])).some(i=>i.includes('top opening')));
+  const e={...n,embedded:true,height:1.2,floor:0.8},t=feature('touch',50,65);
+  assert.ok(printIssues(blank([e,t])).some(i=>i.includes('breaches')));
+});
 function blank(objects=[]) {return {schema:1,title:'Geometry',width:100,depth:80,base:3,objects};}
 test('STL fusion subtracts a real open underside NFC cavity and emits binary triangles',async()=>{
   const o=feature('nfc',40,40);o.width=o.depth=20;o.height=2;

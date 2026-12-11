@@ -30,7 +30,16 @@ export default {
   }
 };
 export class MapProject extends DurableObject {
-  constructor(ctx,env) {super(ctx,env);this.ctx=ctx;ctx.blockConcurrencyWhile(async()=>{this.data=await ctx.storage.get('project');});}
+  constructor(ctx,env) {super(ctx,env);this.ctx=ctx;ctx.blockConcurrencyWhile(async()=>{
+    const count=await ctx.storage.get('documentCount');
+    if(count){const keys=Array.from({length:count},(_,i)=>`document:${i}`),chunks=await ctx.storage.get(keys);this.data=JSON.parse(keys.map(k=>chunks.get(k)).join(''));}
+    else this.data=await ctx.storage.get('project');
+  });}
+  async persist(data) {
+    const text=JSON.stringify(data),count=Math.ceil(text.length/16000),entries={documentCount:count};
+    for(let i=0;i<count;i++)entries[`document:${i}`]=text.slice(i*16000,(i+1)*16000);
+    await this.ctx.storage.put(entries);
+  }
   broadcast() {
     const sockets=this.ctx.getWebSockets();
     const peers=sockets.map(ws=>ws.deserializeAttachment()).filter(Boolean);
@@ -42,7 +51,7 @@ export class MapProject extends DurableObject {
     if(url.pathname==='/init' && request.method==='POST') {
       if(this.data) return json({error:'Already exists'},409);
       const {id}=await request.json();this.data={id,revision:0,project:sampleProject(),updatedAt:Date.now()};
-      await this.ctx.storage.put('project',this.data);return json(this.data,201);
+      await this.persist(this.data);return json(this.data,201);
     }
     if(!this.data) return json({error:'Project not found. Create a new project to begin.'},404);
     if(url.pathname==='/socket' && request.headers.get('Upgrade')==='websocket') {
@@ -80,7 +89,7 @@ export class MapProject extends DurableObject {
       await this.ctx.blockConcurrencyWhile(async()=>{
         const project=validateProject(applyOperation(this.data.project,op));
         const next={...this.data,project,revision:this.data.revision+1,updatedAt:Date.now()};
-        await this.ctx.storage.put('project',next);this.data=next;
+        await this.persist(next);this.data=next;
       });
       this.broadcast();
     } catch(error) {ws.send(JSON.stringify({type:'error',message:error.message}));}

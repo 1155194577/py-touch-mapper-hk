@@ -20,6 +20,7 @@ export function sampleProject() {
 }
 const finite = (n,min,max) => typeof n === 'number' && Number.isFinite(n) && n >= min && n <= max;
 export function validateProject(p) {
+  if(JSON.stringify(p).length>1500000)throw Error('Project data limit is 1.5 MB.');
   if (!p || p.schema !== 1 || typeof p.title !== 'string' || !p.title.trim() || p.title.length > 100) throw Error('Enter a project title (1–100 characters).');
   if (!finite(p.width,40,400) || !finite(p.depth,40,400) || !finite(p.base,1,10)) throw Error('Map size must be 40–400 mm, with a 1–10 mm base.');
   if (!Array.isArray(p.objects) || p.objects.length > 150) throw Error('A project supports up to 150 features.');
@@ -54,6 +55,7 @@ export function printIssues(p) {
     if (o.kind==='nfc' && o.height>p.base-0.6) issues.push(`${o.name}: leave at least 0.6 mm beneath the pocket.`);
     if (o.kind==='nfc' && o.embedded && o.floor+o.height>p.base-0.4) issues.push(`${o.name}: embedded cavity needs at least 0.4 mm of roof.`);
     if (o.kind==='nfc' && !o.embedded && o.capThickness>=o.height-0.2) issues.push(`${o.name}: leave room for the tag behind the cover.`);
+    if (o.kind==='nfc' && !o.embedded && o.width-o.clearance<0.8) issues.push(`${o.name}: cover diameter must be at least 0.8 mm.`);
     if (o.kind==='touch' && o.pocket && o.roof>=p.base-0.4) issues.push(`${o.name}: increase the base to leave a usable underside pocket.`);
   }
   const pins=p.objects.filter(o=>o.kind==='touch'&&o.channel).map(o=>o.channel);
