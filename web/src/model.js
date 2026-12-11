@@ -58,5 +58,19 @@ export function printIssues(p) {
   }
   const pins=p.objects.filter(o=>o.kind==='touch'&&o.channel).map(o=>o.channel);
   if(new Set(pins).size!==pins.length)issues.push('Touch pads share a GPIO. Assign a separate pin to each pad.');
+  const circleRect=(o,x0,y0,x1,y1)=>Math.hypot(o.x-Math.max(x0,Math.min(x1,o.x)),o.y-Math.max(y0,Math.min(y1,o.y)))<o.width/2;
+  for(const n of p.objects.filter(o=>o.kind==='nfc'&&!o.embedded&&o.opening==='top')) {
+    for(const r of p.objects.filter(o=>!['nfc'].includes(o.kind)&&!(o.kind==='touch'&&o.pocket))) {
+      const a=r.rotation*Math.PI/180,w=Math.abs(Math.cos(a))*r.width+Math.abs(Math.sin(a))*r.depth,d=Math.abs(Math.sin(a))*r.width+Math.abs(Math.cos(a))*r.depth;
+      if(circleRect(n,r.x-w/2,r.y-d/2,r.x+w/2,r.y+d/2)) {issues.push(`${n.name}: top opening overlaps ${r.name}. Move it clear of relief or use an underside pocket.`);break;}
+    }
+  }
+  for(const n of p.objects.filter(o=>o.kind==='nfc'&&o.embedded)) {
+    for(const t of p.objects.filter(o=>o.kind==='touch'&&o.pocket)) {
+      const padOverlap=Math.hypot(n.x-t.x,n.y-t.y)<(n.width+t.width)/2;
+      const wireOverlap=circleRect(n,t.x-t.wireWidth/2,0,t.x+t.wireWidth/2,t.y);
+      if((padOverlap&&n.floor< p.base-t.roof+0.4)||(wireOverlap&&n.floor<Math.min(0.9,p.base-t.roof)+0.4)) {issues.push(`${n.name}: touch pocket or wire channel for ${t.name} breaches its floor. Separate them or raise the cavity floor.`);break;}
+    }
+  }
   return issues;
 }
