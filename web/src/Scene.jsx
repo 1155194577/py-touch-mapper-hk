@@ -31,8 +31,9 @@ function ObjectMesh({o,base,selected,onSelect,onHover,projectId,showLabels}) {
 }
 function World({project,selected,onSelect,onHover,projectId,showLabels,topView,resetKey}) {
   const controls=useRef(),{size}=useThree();const {width:w,depth:d,base}=project;
-  const relief=Math.max(0,...project.objects.map(o=>['nfc','touch'].includes(o.kind)?0:o.height));
   useEffect(()=>{if(controls.current){
+    // Sample current heights on a reframe; ordinary edits preserve pan and zoom.
+    const relief=Math.max(0,...project.objects.map(o=>['nfc','touch'].includes(o.kind)?0:o.height));
     const c=controls.current,camera=c.object;
     const halfVertical=THREE.MathUtils.degToRad(camera.fov/2);
     const halfHorizontal=Math.atan(Math.tan(halfVertical)*size.width/Math.max(1,size.height));
@@ -42,7 +43,7 @@ function World({project,selected,onSelect,onHover,projectId,showLabels,topView,r
     const direction=topView?new THREE.Vector3(0,0,1):new THREE.Vector3(180,-240,240).normalize();
     camera.position.copy(c.target).addScaledVector(direction,distance);
     c.maxDistance=Math.max(800,distance*3);camera.far=Math.max(2500,distance*4);camera.updateProjectionMatrix();c.update();
-  }},[topView,resetKey,w,d,base,relief,size.width,size.height]);
+  }},[topView,resetKey,w,d,size.width,size.height]);
   return <>
     <color attach="background" args={['#eeeee8']}/><ambientLight intensity={1.5}/><directionalLight castShadow position={[50,-80,250]} intensity={3} shadow-mapSize={[2048,2048]} shadow-camera-left={-250} shadow-camera-right={250} shadow-camera-top={250} shadow-camera-bottom={-250} shadow-bias={-0.001}/>
     <group>
