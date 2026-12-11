@@ -68,7 +68,7 @@ export function printIssues(p) {
     const a=o.rotation*Math.PI/180, w=Math.abs(Math.cos(a))*o.width+Math.abs(Math.sin(a))*o.depth, d=Math.abs(Math.sin(a))*o.width+Math.abs(Math.cos(a))*o.depth;
     if (o.x-w/2<0 || o.y-d/2<0 || o.x+w/2>p.width || o.y+d/2>p.depth) issues.push(`${o.name}: extends past the base.`);
     if (o.kind==='nfc' && !o.embedded && o.height>p.base-0.6+1e-8) issues.push(`${o.name}: leave at least 0.6 mm of plastic ${o.opening==='bottom'?'above':'beneath'} the pocket.`);
-    if (o.kind==='nfc' && o.embedded && o.floor+o.height>p.base-0.4) issues.push(`${o.name}: embedded cavity needs at least 0.4 mm of roof.`);
+    if (o.kind==='nfc' && o.embedded && o.floor+o.height>p.base-0.4+1e-8) issues.push(`${o.name}: embedded cavity needs at least 0.4 mm of roof.`);
     if (o.kind==='nfc' && !o.embedded && o.capThickness>=o.height-0.2) issues.push(`${o.name}: leave room for the tag behind the cover.`);
     if (o.kind==='nfc' && !o.embedded && o.width-o.clearance<0.8) issues.push(`${o.name}: cover diameter must be at least 0.8 mm.`);
     if (o.kind==='touch' && o.pocket && o.roof>=p.base-0.4) issues.push(`${o.name}: increase the base to leave a usable underside pocket.`);

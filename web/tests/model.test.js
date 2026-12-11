@@ -72,6 +72,13 @@ test('NFC fit slack and plan roof agree with the exported solid',async()=>{
   n.embedded=true;n.floor=0.8;n.height=1.6;assert.equal(hardwareManifest(p).features[0].roof,0.6);
   n.height=2;assert.ok(printIssues(p).some(i=>i.includes('0.4 mm of roof')));
 });
+
+test('a 0.4 mm embedded roof on a 2.8 mm base is printable despite floating point rounding',async()=>{
+  const n={...feature('nfc',40,40),embedded:true,floor:0.8,height:1.6},p={...blank([n]),base:2.8};
+  assert.deepEqual(printIssues(p),[]);assert.equal(hardwareManifest(p).features[0].roof,0.4);
+  const {volume}=await makeSolid(p);assert.ok(volume>0);
+  n.height=1.61;assert.ok(printIssues(p).some(i=>i.includes('0.4 mm of roof')));
+});
 test('underside NFC overlap warns without blocking a valid cut, and pin conflicts are explicit in JSON',()=>{
   const n=feature('nfc',40,40),b=feature('building',40,40),t=feature('touch',75,40);
   const p=blank([n,b,t]);assert.ok(printWarnings(p).some(i=>i.includes('overlaps raised feature')));assert.deepEqual(printIssues(p),[]);
