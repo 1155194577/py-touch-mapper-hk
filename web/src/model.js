@@ -74,7 +74,7 @@ export function printWarnings(p) {
 export function printIssues(p) {
   const issues=[];
   for(const label of p.objects.filter(o=>o.kind==='braille')) {
-    // Conservative bounding circles avoid raised map features obscuring dots.
+    // Conservative oriented bounds avoid raised map features obscuring dots.
     for(const relief of p.objects.filter(o=>o.id!==label.id&&o.kind!=='nfc'&&!(o.kind==='touch'&&o.pocket))) {
       const a=label.rotation*Math.PI/180,b=relief.rotation*Math.PI/180;
       const corners=o=>{const angle=o.rotation*Math.PI/180;return [[-1,-1],[-1,1],[1,-1],[1,1]].map(([x,y])=>[o.x+x*o.width/2*Math.cos(angle)-y*o.depth/2*Math.sin(angle),o.y+x*o.width/2*Math.sin(angle)+y*o.depth/2*Math.cos(angle)]);};

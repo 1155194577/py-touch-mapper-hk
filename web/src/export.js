@@ -70,6 +70,13 @@ export async function makeCovers(project) {
 export function download(data,filename,type='application/octet-stream') {
   const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a');a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
+export function brailleLegend(project) {
+  let top=4;
+  const objects=project.objects.filter(o=>o.kind==='braille').map(o=>{const result={...o,x:80,y:top+o.depth/2,rotation:0};top+=o.depth+5;return result;});
+  if(!objects.length)throw Error('Add Braille labels before downloading a legend.');
+  if(top>396)throw Error('The legend is too long for one print. Use fewer or shorter labels.');
+  return {schema:1,title:`${project.title} — Braille legend`.slice(0,100),width:160,depth:Math.max(40,top+4),base:2,objects};
+}
 export function hardwareManifest(project,layerHeight=0.2,audioUrls={}) {
   const hardware=project.objects.filter(o=>['nfc','touch'].includes(o.kind));
   const duplicatePins=[...new Set(hardware.filter(o=>o.kind==='touch'&&o.channel&&hardware.some(t=>t.id!==o.id&&t.kind==='touch'&&t.channel===o.channel)).map(o=>o.channel))];

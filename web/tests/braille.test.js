@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {brailleLayout,syllableToBraille,translateBraille} from '../src/braille.js';
 import {feature,validateProject,printIssues} from '../src/model.js';
-import {makeSolid,hardwareManifest} from '../src/export.js';
+import {makeSolid,hardwareManifest,brailleLegend} from '../src/export.js';
 import {mapObjects} from '../src/maps.js';
 import {audioHTML,audioPayload} from '../worker/audio.js';
 const blank=objects=>({schema:1,title:'Braille geometry',width:200,depth:160,base:3,objects});
@@ -37,6 +37,10 @@ test('raised dots use fixed spacing, wrap and add actual positive-volume relief 
 test('Braille hidden under relief or running off the base blocks printing',()=>{
   const o=label('入口'),wall={...feature('path',60,100),height:3};assert.ok(printIssues(blank([o,wall])).some(s=>s.includes('clear area')));
   o.x=0;assert.ok(printIssues(blank([o])).some(s=>s.includes('past the base')));
+});
+test('a separate Braille legend has readable non-overlapping rows without NFC cuts',async()=>{
+  const legend=brailleLegend(blank([label('入口'),label('出口'),feature('nfc')]));
+  assert.equal(legend.objects.length,2);validateProject(legend);assert.deepEqual(printIssues(legend),[]);assert.ok((await makeSolid(legend)).volume>160*40*2);
 });
 test('OSM footprints are clipped, paths fit, and the generated polygon fuses to the base',async()=>{
   const elements=[{tags:{building:'yes',name:'Test'},geometry:[{lat:22.4001,lon:114.2},{lat:22.4001,lon:114.2002},{lat:22.4003,lon:114.2002},{lat:22.4003,lon:114.2},{lat:22.4001,lon:114.2}]},{tags:{highway:'footway'},geometry:[{lat:22.4,lon:114.19},{lat:22.4,lon:114.21}]}];
