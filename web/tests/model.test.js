@@ -11,6 +11,7 @@ test('independent collaborative edits merge without overwriting another object o
 });
 test('invalid dimensions and overflowing/unsupported edits are rejected',()=>{
   const p=sampleProject();assert.throws(()=>applyOperation(p,{type:'settings',patch:{width:NaN}}));
+  assert.throws(()=>applyOperation(p,{type:'add',object:{...feature('building'),kind:'constructor'}}));
   assert.throws(()=>applyOperation(p,{type:'add',object:{...feature('touch'),roof:-1}}));
   p.objects[0].rotation=90;p.objects[0].x=0;assert.ok(printIssues(p).length);
 });

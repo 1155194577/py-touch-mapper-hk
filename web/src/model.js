@@ -27,7 +27,7 @@ export function validateProject(p) {
   for (const o of p.objects) {
     if (!o || typeof o.id !== 'string' || o.id.length > 80 || ids.has(o.id)) throw Error('Invalid or duplicate feature id.');
     ids.add(o.id);
-    if (!(o.kind in KINDS) && o.kind !== 'imported') throw Error('Unknown feature type.');
+    if (!Object.hasOwn(KINDS,o.kind) && o.kind !== 'imported') throw Error('Unknown feature type.');
     for (const field of ['name','description','url','channel']) if (o[field] != null && (typeof o[field] !== 'string' || o[field].length > (field==='description'?2000:500))) throw Error('Feature text is too long.');
     if (!finite(o.x,-400,800) || !finite(o.y,-400,800) || !finite(o.width,0.8,400) || !finite(o.depth,0.8,400) || !finite(o.height,0.2,100) || !finite(o.rotation,-360,360)) throw Error('Invalid feature dimensions.');
     if (o.kind==='imported' && !/^[a-f0-9-]{36}$/.test(o.asset || '')) throw Error('Invalid STL reference.');
