@@ -1,5 +1,5 @@
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { Canvas } from '@react-three/fiber';
+import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls, Html, ContactShadows, Line } from '@react-three/drei';
 import * as THREE from 'three';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
@@ -30,8 +30,19 @@ function ObjectMesh({o,base,selected,onSelect,onHover,projectId,showLabels}) {
   </group>;
 }
 function World({project,selected,onSelect,onHover,projectId,showLabels,topView,resetKey}) {
-  const controls=useRef();const {width:w,depth:d,base}=project;
-  useEffect(()=>{if(controls.current){const c=controls.current;c.object.up.set(0,0,1);c.target.set(w/2,d/2,0);c.object.position.set(w/2+(topView?0:180),d/2-(topView?0:240),topView?340:240);c.update();}},[topView,resetKey,w,d]);
+  const controls=useRef(),{size}=useThree();const {width:w,depth:d,base}=project;
+  const relief=Math.max(0,...project.objects.map(o=>['nfc','touch'].includes(o.kind)?0:o.height));
+  useEffect(()=>{if(controls.current){
+    const c=controls.current,camera=c.object;
+    const halfVertical=THREE.MathUtils.degToRad(camera.fov/2);
+    const halfHorizontal=Math.atan(Math.tan(halfVertical)*size.width/Math.max(1,size.height));
+    const radius=Math.hypot((w+40)/2,(d+40)/2,base+relief+10);
+    const distance=radius/Math.sin(Math.min(halfVertical,halfHorizontal))*1.08;
+    camera.up.set(0,0,1);c.target.set(w/2,d/2,0);
+    const direction=topView?new THREE.Vector3(0,0,1):new THREE.Vector3(180,-240,240).normalize();
+    camera.position.copy(c.target).addScaledVector(direction,distance);
+    c.maxDistance=Math.max(800,distance*3);camera.far=Math.max(2500,distance*4);camera.updateProjectionMatrix();c.update();
+  }},[topView,resetKey,w,d,base,relief,size.width,size.height]);
   return <>
     <color attach="background" args={['#eeeee8']}/><ambientLight intensity={1.5}/><directionalLight castShadow position={[50,-80,250]} intensity={3} shadow-mapSize={[2048,2048]} shadow-camera-left={-250} shadow-camera-right={250} shadow-camera-top={250} shadow-camera-bottom={-250} shadow-bias={-0.001}/>
     <group>
