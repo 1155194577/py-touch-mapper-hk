@@ -5,6 +5,7 @@ import { ViewInAr, NearMeOutlined, ApartmentOutlined, RouteOutlined, Nfc, TouchA
 import * as THREE from 'three';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import Scene from './Scene';
+import brandIcon from '../icon.svg';
 import { useProject } from './collaboration';
 import { COLORS, KINDS, feature, printIssues, uid, validateProject } from './model';
 import { download, makeSolid, binarySTL, hardwareManifest, makeCovers, configureManifold } from './export';
@@ -56,7 +57,7 @@ function App() {
   }catch(e){setError(e.message);}};
   const hardware=project.objects.filter(o=>['nfc','touch'].includes(o.kind));
   return <div className="app-shell">
-    <header className="topbar"><a className="brand" href="/"><img src="/icon.svg" alt=""/><span>touch mapper<span className="brand-studio">STUDIO</span></span></a><span className="header-divider"/><span className="workspace-label">Workspace</span><KeyboardArrowRight fontSize="small"/><span className="project-title">{project.title}</span><div className="topbar-spacer"/><span className={`save-state ${connected?'online':''}`}><span/>{status==='saved'?'All changes saved':status==='saving'?'Saving…':status==='connecting'?'Connecting…':'Offline · editing paused'}</span><AvatarGroup max={4} sx={{'& .MuiAvatar-root':{width:29,height:29,fontSize:12,bgcolor:'#e0ece5',color:'#156b59',border:'2px solid white'}}}>{peers.map(p=><Tooltip title={p.name} key={p.id}><Avatar>{p.name.slice(0,2).toUpperCase()}</Avatar></Tooltip>)}</AvatarGroup><Button variant="outlined" startIcon={<IosShareOutlined/>} onClick={()=>setDialog('share')} disabled={!id}>Share</Button></header>
+    <header className="topbar"><a className="brand" href="/"><img src={brandIcon} alt=""/><span>touch mapper<span className="brand-studio">STUDIO</span></span></a><span className="header-divider"/><span className="workspace-label">Workspace</span><KeyboardArrowRight fontSize="small"/><span className="project-title">{project.title}</span><div className="topbar-spacer"/><span className={`save-state ${connected?'online':''}`}><span/>{status==='saved'?'All changes saved':status==='saving'?'Saving…':status==='connecting'?'Connecting…':'Offline · editing paused'}</span><AvatarGroup max={4} sx={{'& .MuiAvatar-root':{width:29,height:29,fontSize:12,bgcolor:'#e0ece5',color:'#156b59',border:'2px solid white'}}}>{peers.map(p=><Tooltip title={p.name} key={p.id}><Avatar>{p.name.slice(0,2).toUpperCase()}</Avatar></Tooltip>)}</AvatarGroup><Button variant="outlined" startIcon={<IosShareOutlined/>} onClick={()=>setDialog('share')} disabled={!id}>Share</Button></header>
     <div className="projectbar"><div><span className="eyebrow">TACTILE MAP EDITOR</span><h1>{project.title}</h1></div><div className="projectbar-actions"><Button startIcon={simulate?<Stop/>:<PlayArrow/>} variant={simulate?'contained':'text'} onClick={()=>{setSimulate(!simulate);setLastTouch(null);window.speechSynthesis?.cancel();}}>{simulate?'Exit simulation':'Simulate'}</Button><Button variant="contained" startIcon={<DownloadOutlined/>} onClick={()=>setDialog('export')} disabled={!connected||busy}>Export for print</Button></div></div>
     {busy&&<LinearProgress className="busy-line"/>}
     <main className="editor-grid">
