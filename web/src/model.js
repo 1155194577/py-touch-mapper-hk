@@ -2,7 +2,7 @@ export const COLORS = { building: '#e9dfc9', path: '#8ba797', nfc: '#da925a', to
 export const KINDS = { building: 'Building', path: 'Raised path', nfc: 'NFC pocket', touch: 'Touch pad', landmark: 'Landmark' };
 export const uid = () => crypto.randomUUID();
 export function feature(kind, x = 100, y = 80) {
-  const sizes = { building: [26, 20, 7], path: [60, 3, 1], nfc: [25, 25, 2], touch: [18, 18, 0.8], landmark: [10, 10, 4] };
+  const sizes = { building: [26, 20, 7], path: [60, 3, 1], nfc: [25.4, 25.4, 2], touch: [18, 18, 0.8], landmark: [10, 10, 4] };
   const [width, depth, height] = sizes[kind] || sizes.building;
   return { id: uid(), kind, name: KINDS[kind] || 'Feature', x, y, width, depth, height, rotation: 0, description: '', url: '', channel: '', embedded: false, floor: 0.8, pocket: true, roof: 1, wireWidth: 2, opening:'bottom',capThickness:0.6,clearance:0.3 };
 }
@@ -14,7 +14,7 @@ export function sampleProject() {
     f('building','Learning centre',47,42,43,31,9), f('building','Library',143,42,50,29,12),
     f('building','Community hall',45,119,40,30,7), f('building','Student services',141,131,43,18,6),
     f('landmark','You are here',100,19,8,8,4,{description:'Main entrance. The library is ahead on your right.'}),
-    f('nfc','Library audio guide',169,94,25,25,2,{description:'Library entrance. Scan for the audio guide.',url:'https://example.com/library'}),
+    f('nfc','Library audio guide',169,94,25.4,25.4,2,{description:'Library entrance. Scan for the audio guide.',url:'https://example.com/library'}),
     f('touch','Entrance touch point',80,139,18,18,0.8,{channel:'4',description:'Welcome. Follow the raised path to the learning centre.'}),
   ]};
 }
@@ -47,16 +47,32 @@ export function applyOperation(p, op) {
   else throw Error('Unknown edit.');
   return validateProject(next);
 }
+// Electronics use circular footprints even when their annotation depth differs.
+export function overlapsRelief(circle, relief) {
+  const dx=circle.x-relief.x,dy=circle.y-relief.y;
+  if(['landmark','touch'].includes(relief.kind))return Math.hypot(dx,dy)<(circle.width+relief.width)/2;
+  const a=relief.rotation*Math.PI/180,x=dx*Math.cos(a)+dy*Math.sin(a),y=-dx*Math.sin(a)+dy*Math.cos(a);
+  return Math.hypot(Math.max(0,Math.abs(x)-relief.width/2),Math.max(0,Math.abs(y)-relief.depth/2))<circle.width/2;
+}
+const raised=p=>p.objects.filter(o=>o.kind!=='nfc'&&!(o.kind==='touch'&&o.pocket));
+export function touchCover(p,o) {
+  // Conservative for overlapping/stacked relief and imported bounding boxes.
+  return (o.pocket?o.roof:p.base)+Math.max(0,...raised(p).filter(r=>r.id!==o.id&&overlapsRelief(o,r)).map(r=>r.height))+(o.pocket?0:o.height);
+}
+export function printWarnings(p) {
+  return p.objects.filter(o=>o.kind==='nfc').flatMap(n=>raised(p).filter(r=>overlapsRelief(n,r)).map(r=>`${n.name}: NFC pocket overlaps raised feature ${r.name}. Relief adds plastic above the tag; test read range and move it clear if needed.`));
+}
 export function printIssues(p) {
   const issues=[];
   for (const o of p.objects) {
     const a=o.rotation*Math.PI/180, w=Math.abs(Math.cos(a))*o.width+Math.abs(Math.sin(a))*o.depth, d=Math.abs(Math.sin(a))*o.width+Math.abs(Math.cos(a))*o.depth;
     if (o.x-w/2<0 || o.y-d/2<0 || o.x+w/2>p.width || o.y+d/2>p.depth) issues.push(`${o.name}: extends past the base.`);
-    if (o.kind==='nfc' && o.height>p.base-0.6) issues.push(`${o.name}: leave at least 0.6 mm beneath the pocket.`);
+    if (o.kind==='nfc' && !o.embedded && o.height>p.base-0.6+1e-8) issues.push(`${o.name}: leave at least 0.6 mm of plastic ${o.opening==='bottom'?'above':'beneath'} the pocket.`);
     if (o.kind==='nfc' && o.embedded && o.floor+o.height>p.base-0.4) issues.push(`${o.name}: embedded cavity needs at least 0.4 mm of roof.`);
     if (o.kind==='nfc' && !o.embedded && o.capThickness>=o.height-0.2) issues.push(`${o.name}: leave room for the tag behind the cover.`);
     if (o.kind==='nfc' && !o.embedded && o.width-o.clearance<0.8) issues.push(`${o.name}: cover diameter must be at least 0.8 mm.`);
     if (o.kind==='touch' && o.pocket && o.roof>=p.base-0.4) issues.push(`${o.name}: increase the base to leave a usable underside pocket.`);
+    if (o.kind==='touch' && touchCover(p,o)>2+1e-8) issues.push(`${o.name}: effective plastic over pad is ${Number(touchCover(p,o).toFixed(2))} mm (maximum 2 mm), including raised features. Move it clear of relief or reduce thickness.`);
   }
   const pins=p.objects.filter(o=>o.kind==='touch'&&o.channel).map(o=>o.channel);
   if(new Set(pins).size!==pins.length)issues.push('Touch pads share a GPIO. Assign a separate pin to each pad.');

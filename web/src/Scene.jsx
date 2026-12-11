@@ -1,9 +1,26 @@
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
-import { OrbitControls, Html, ContactShadows, Line } from '@react-three/drei';
+import { OrbitControls, Html, Line } from '@react-three/drei';
 import * as THREE from 'three';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { COLORS } from './model';
+import { makeSolid } from './export';
+
+function PocketBase({project,onSelect}) {
+  const [geometry,setGeometry]=useState(null);
+  useEffect(()=>{
+    let active=true,g;
+    // The base preview has the same Boolean pocket/channel cuts as the STL.
+    // Relief remains separate so features can still be selected independently.
+    setGeometry(null);
+    const timer=setTimeout(()=>makeSolid({...project,objects:project.objects.filter(o=>o.kind==='nfc'||(o.kind==='touch'&&o.pocket))}).then(({mesh})=>{
+      g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(mesh.vertProperties),mesh.numProp));g.setIndex(new THREE.BufferAttribute(new Uint32Array(mesh.triVerts),1));g.computeVertexNormals();
+      if(active)setGeometry(g);else g.dispose();
+    }).catch(()=>{}),200);
+    return()=>{active=false;clearTimeout(timer);g?.dispose();};
+  },[project]);
+  return geometry?<mesh geometry={geometry} receiveShadow onClick={e=>{e.stopPropagation();onSelect(null);}}><meshStandardMaterial color="#f6f0df" roughness={0.9}/></mesh>:<mesh position={[project.width/2,project.depth/2,project.base/2]} onClick={()=>onSelect(null)}><boxGeometry args={[project.width,project.depth,project.base]}/><meshStandardMaterial color="#f6f0df"/></mesh>;
+}
 
 function Imported({object,projectId}) {
   const [geometry,setGeometry]=useState(null);
@@ -47,7 +64,7 @@ function World({project,selected,onSelect,onHover,projectId,showLabels,topView,r
   return <>
     <color attach="background" args={['#eeeee8']}/><ambientLight intensity={1.5}/><directionalLight castShadow position={[50,-80,250]} intensity={3} shadow-mapSize={[2048,2048]} shadow-camera-left={-250} shadow-camera-right={250} shadow-camera-top={250} shadow-camera-bottom={-250} shadow-bias={-0.001}/>
     <group>
-      <mesh receiveShadow position={[w/2,d/2,base/2]} onClick={e=>{e.stopPropagation();onSelect(null);}}><boxGeometry args={[w,d,base]}/><meshStandardMaterial color="#f6f0df" roughness={0.9}/></mesh>
+      <PocketBase project={project} onSelect={onSelect}/>
       <mesh rotation={[0,0,0]} position={[w/2,d/2,-0.2]} receiveShadow><planeGeometry args={[2000,2000]}/><shadowMaterial transparent opacity={0.12}/></mesh>
       <gridHelper args={[600,60,'#c9cec7','#dce0d9']} rotation={[Math.PI/2,0,0]} position={[w/2,d/2,-0.4]}/>
       {project.objects.map(o=><ObjectMesh key={o.id} o={o} base={base} selected={selected===o.id} onSelect={onSelect} onHover={onHover} projectId={projectId} showLabels={showLabels}/>)}
@@ -55,9 +72,25 @@ function World({project,selected,onSelect,onHover,projectId,showLabels,topView,r
       <Line points={[[0,-12,0],[w,-12,0]]} color="#8c958c" lineWidth={1}/><Html position={[w/2,-14,0]} center><div className="dimension">{w} mm</div></Html>
       <Line points={[[-12,0,0],[-12,d,0]]} color="#8c958c" lineWidth={1}/><Html position={[-16,d/2,0]} center><div className="dimension">{d} mm</div></Html>
     </group>
-    <OrbitControls ref={controls} makeDefault enableRotate={!topView} minDistance={70} maxDistance={800} maxPolarAngle={Math.PI/2-0.02}/>
+    <OrbitControls ref={controls} makeDefault enableRotate={!topView} minDistance={70} maxDistance={800} maxPolarAngle={Math.PI-0.02}/>
   </>;
 }
+class PreviewBoundary extends React.Component {
+  state={failed:false};
+  static getDerivedStateFromError(){return {failed:true};}
+  render(){return this.state.failed?this.props.fallback:this.props.children;}
+}
+function ContextMonitor({onLost}) {
+  const {gl}=useThree();
+  useEffect(()=>{
+    const canvas=gl.domElement,lost=e=>{e.preventDefault();onLost(true);},restored=()=>onLost(false);
+    canvas.addEventListener('webglcontextlost',lost);canvas.addEventListener('webglcontextrestored',restored);
+    return()=>{canvas.removeEventListener('webglcontextlost',lost);canvas.removeEventListener('webglcontextrestored',restored);};
+  },[gl,onLost]);return null;
+}
 export default function Scene(props) {
-  return <Canvas shadows camera={{position:[280,-200,260],up:[0,0,1],fov:42,near:1,far:2500}} dpr={[1,2]} fallback={<div className="canvas-fallback">WebGL is unavailable. You can still edit features and export the model.</div>}><Suspense fallback={null}><World {...props}/></Suspense></Canvas>;
+  const [attempt,setAttempt]=useState(0),[lost,setLost]=useState(false);
+  const retry=()=>{setLost(false);setAttempt(n=>n+1);};
+  const fallback=<div className="canvas-fallback" role="alert"><strong>3D preview unavailable</strong><p>WebGL could not start. You can still select features in the list, edit settings, and export when print checks pass.</p><button onClick={retry}>Retry 3D preview</button></div>;
+  return <PreviewBoundary key={attempt} fallback={fallback}><Canvas shadows camera={{position:[280,-200,260],up:[0,0,1],fov:42,near:1,far:2500}} dpr={[1,2]}><ContextMonitor onLost={setLost}/><Suspense fallback={null}><World {...props}/></Suspense></Canvas>{lost&&<div className="canvas-fallback" role="alert"><strong>3D preview paused — WebGL connection lost</strong><p>Your map is safe. The preview will resume when graphics recover; editing remains available.</p><button onClick={retry}>Restart 3D preview</button></div>}</PreviewBoundary>;
 }

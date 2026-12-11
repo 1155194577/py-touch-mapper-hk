@@ -41,8 +41,8 @@ export class MapProject extends DurableObject {
     for(let i=0;i<count;i++)entries[`document:${i}`]=text.slice(i*16000,(i+1)*16000);
     await this.ctx.storage.put(entries);
   }
-  broadcast() {
-    const sockets=this.ctx.getWebSockets();
+  broadcast(exclude) {
+    const sockets=this.ctx.getWebSockets().filter(ws=>ws!==exclude&&ws.readyState===1);
     const peers=sockets.map(ws=>ws.deserializeAttachment()).filter(Boolean);
     const message=JSON.stringify({type:'state',...this.data,peers});
     for(const ws of sockets) {try{ws.send(message);}catch{}}
@@ -86,15 +86,23 @@ export class MapProject extends DurableObject {
     try {
       if(typeof message!=='string' || message.length>64000)throw Error('Edit is too large.');
       const op=JSON.parse(message);
+      if(op.type==='presence') {
+        if(typeof op.name!=='string'||op.name.length>30)throw Error('Display name must be at most 30 characters.');
+        ws.serializeAttachment({...ws.deserializeAttachment(),name:op.name.trim()||'Designer'});this.broadcast();return;
+      }
       // Each field/object operation is serialized by the Durable Object; independent edits never replace the whole document.
-      await this.ctx.blockConcurrencyWhile(async()=>{
-        const project=validateProject(applyOperation(this.data.project,op));
+      // Catch invalid edits inside the gate: a rejected gate resets the object
+      // and disconnects every collaborator. Keep validation serialized with edits.
+      const invalid=await this.ctx.blockConcurrencyWhile(async()=>{
+        let project;
+        try{project=validateProject(applyOperation(this.data.project,op));}catch(error){return error.message;}
         const next={...this.data,project,revision:this.data.revision+1,updatedAt:Date.now()};
         await this.persist(next);this.data=next;
       });
+      if(invalid){ws.send(JSON.stringify({type:'error',message:invalid}));return;}
       this.broadcast();
     } catch(error) {ws.send(JSON.stringify({type:'error',message:error.message}));}
   }
-  webSocketClose(ws,code,reason) {try{ws.close(code===1006?1000:code,reason);}catch{}this.broadcast();}
-  webSocketError(ws) {try{ws.close(1011,'Connection error');}catch{}this.broadcast();}
+  webSocketClose(ws,code,reason) {try{ws.close(code===1006?1000:code,reason);}catch{}this.broadcast(ws);}
+  webSocketError(ws) {try{ws.close(1011,'Connection error');}catch{}this.broadcast(ws);}
 }
