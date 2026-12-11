@@ -3,7 +3,7 @@ import {Alert, Button, TextField, Dialog, DialogTitle, DialogContent, DialogActi
 import {PlayArrow, DownloadOutlined, ArrowForward, Nfc, UploadFileOutlined, ViewInAr} from '@mui/icons-material';
 import Scene from './Scene';
 import {feature, printIssues, printWarnings, uid} from './model';
-import {brailleLayout} from './braille';
+import {brailleLayout,brailleEdit} from './braille';
 import {mapObjects, OSM_ATTRIBUTION} from './maps';
 import {audioUrls, speakDescription} from './audio';
 import {binarySTL, download, makeSolid, makeCovers, hardwareManifest, brailleLegend} from './export';
@@ -24,7 +24,7 @@ export default function SimpleEditor({project,id,status,send,error,setError,audi
   const object=project.objects.find(o=>o.id===selected),spots=project.objects.filter(o=>['nfc','touch','landmark'].includes(o.kind)),issues=printIssues(project),warnings=printWarnings(project);
   let braille,brailleError='';try{braille=brailleLayout(brailleText,jyutping);}catch(e){brailleError=e.message;}
   const patch=values=>send({type:'patch',id:selected,patch:values});
-  const updateBraille=(text,reading='')=>{try{const b=brailleLayout(text,reading);patch({name:text,brailleText:text,jyutping:reading,width:b.width,depth:b.depth});}catch(e){setError(e.message);}};
+  const updateBraille=(text,reading)=>{try{patch(brailleEdit(object,text,reading));}catch(e){setError(e.message);}};
   const copy=async text=>{try{await navigator.clipboard.writeText(text);setNotice('Copied. Write this URL onto your NFC tag using a tag-writing app.');}catch{setNotice('Select and copy the URL shown beside this spot.');}};
   const switchStep=n=>{window.speechSynthesis?.cancel();setStep(n);setStart(null);setTestMessage('');};
   const replace=next=>{const execute=()=>{if(send({type:'layout',project:next})){setSelected(null);switchStep(1);}};if(project.objects.length)setConfirm({execute,text:'Replace the current map and its spots? Shared collaborators will see this change, and old NFC pages will stop working.'});else execute();};

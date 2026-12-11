@@ -58,3 +58,9 @@ export function brailleLayout(text, override='', columns=24) {
   }));
   return {...translated,width,depth,dots};
 }
+export function brailleEdit(label,text,override) {
+  const han=value=>[...(value||'')].filter(c=>/\p{Script=Han}/u.test(c)).join('');
+  const reading=override??(han(text)===han(label.brailleText)?label.jyutping||'':'');
+  const layout=brailleLayout(text,reading);
+  return {name:text,brailleText:text,jyutping:reading,width:layout.width,depth:layout.depth};
+}

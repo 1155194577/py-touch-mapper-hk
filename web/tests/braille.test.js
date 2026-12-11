@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {brailleLayout,syllableToBraille,translateBraille} from '../src/braille.js';
+import {brailleLayout,syllableToBraille,translateBraille,brailleEdit} from '../src/braille.js';
 import {feature,validateProject,printIssues} from '../src/model.js';
 import {makeSolid,hardwareManifest,brailleLegend} from '../src/export.js';
 import {mapObjects} from '../src/maps.js';
@@ -25,6 +25,12 @@ test('Traditional Chinese dictionary readings can be reviewed and corrected with
   assert.throws(()=>translateBraille('入口 A12','jap6'),/one Jyutping/);
   assert.throws(()=>translateBraille('入口','jap6 hau2 hau2'),/one Jyutping/);
   assert.throws(()=>translateBraille('🙂'),/No Braille reading/);
+});
+test('room-number edits preserve a reviewed pronunciation but changed Han text resets it',()=>{
+  const original={...label('入口 A12。'),jyutping:'jap6 hau3'};
+  const edited=brailleEdit(original,'入口 A13。');assert.equal(edited.jyutping,'jap6 hau3');validateProject(blank([{...original,...edited}]));
+  assert.equal(brailleEdit(original,'出口 A13。').jyutping,'');
+  assert.equal(brailleEdit(original,'入口 A12。','jap6 hau2').jyutping,'jap6 hau2');
 });
 test('raised dots use fixed spacing, wrap and add actual positive-volume relief to STL',async()=>{
   const o=label('入口'),p=blank([o]);assert.equal(validateProject(p),p);assert.deepEqual(printIssues(p),[]);
