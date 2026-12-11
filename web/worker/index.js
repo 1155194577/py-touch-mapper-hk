@@ -16,7 +16,8 @@ export default {
         const id=crypto.randomUUID().replaceAll('-','');
         return env.PROJECTS.getByName(id).fetch(new Request('https://project/init',{method:'POST',body:JSON.stringify({id})}));
       }
-      const match=url.pathname.match(/^\/api\/projects\/([a-f0-9]{32})(\/.*)?$/);
+      // /init is internal only: forwarding it would bypass the creation quota.
+      const match=url.pathname.match(/^\/api\/projects\/([a-f0-9]{32})(\/(?:socket|assets\/[a-f0-9-]{36})|\/)?$/);
       if (match) {
         if (request.headers.get('Upgrade')==='websocket' && request.headers.get('Origin')!==url.origin) return json({error:'Origin not allowed'},403);
         const forwarded=new URL(request.url);forwarded.pathname=match[2]||'/';
