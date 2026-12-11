@@ -41,6 +41,9 @@ export class MapProject extends DurableObject {
     const count=await ctx.storage.get('documentCount');
     if(count){const keys=Array.from({length:count},(_,i)=>`document:${i}`),chunks=await ctx.storage.get(keys);this.data=JSON.parse(keys.map(k=>chunks.get(k)).join(''));}
     else this.data=await ctx.storage.get('project');
+    // Backfill once while requests and WebSocket edits are still gated. An
+    // awaited fetch-time migration can otherwise restore an older document.
+    if(this.data&&!this.data.audioPages){this.data=await this.syncAudio(this.data);await this.persist(this.data);}
   });}
   async persist(data) {
     const text=JSON.stringify(data),count=Math.ceil(text.length/16000),entries={documentCount:count};
@@ -79,8 +82,6 @@ export class MapProject extends DurableObject {
       this.broadcast();return new Response(null,{status:101,webSocket:pair[0]});
     }
     if(url.pathname==='/' && request.method==='GET') {
-      // Upgrade existing projects lazily without changing their edit capability.
-      if(!this.data.audioPages){this.data=await this.syncAudio(this.data);await this.persist(this.data);}
       return json(this.data);
     }
     const asset=url.pathname.match(/^\/assets\/([a-f0-9-]{36})$/);
