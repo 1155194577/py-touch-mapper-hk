@@ -86,6 +86,11 @@ touch-mapper generate --bbox 114.157 22.282 114.160 22.285 \
 
 # Whole Hong Kong one-piece terrain + 18-district overview (no OSM/runtime needed)
 touch-mapper hk-overview --size-mm 210 --out-dir hk-overview
+
+# Large area as an assembled grid: one map per tile, shared scale, alignment
+# keys/notches in the border frame; writes assembly.md + tiles.json
+touch-mapper tile --bbox 114.16 22.27 114.20 22.31 --tiles 2x2 \
+  --scale 2100 --out-dir district-grid
 ```
 
 If only the Docker image is available, mount the directory holding your OSM

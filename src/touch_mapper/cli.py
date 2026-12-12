@@ -11,7 +11,7 @@ from xml.etree.ElementTree import ParseError
 
 from defusedxml.common import DefusedXmlException
 
-from . import hk_paving, hkstp
+from . import hk_paving, hkstp, tiling
 from .osm import ATTRIBUTION, Bounds, copy_osm, fetch_osm, read_bounds
 from .print_mesh import finalize_stls
 from .runtime import Runtime
@@ -28,12 +28,23 @@ def number(value: str) -> float:
     return parsed
 
 
+def tiles_arg(value: str):
+    try:
+        cols, rows = value.lower().split("x")
+        return int(cols), int(rows)
+    except ValueError:
+        raise argparse.ArgumentTypeError("use COLSxROWS, e.g. 2x2") from None
+
+
 def parser():
     root = argparse.ArgumentParser(prog="touch-mapper", description="Make printable tactile maps from OpenStreetMap.")
     commands = root.add_subparsers(dest="command", required=True)
     generate = commands.add_parser("generate", help="create STL, SVG, PDF and map description files")
     doctor = commands.add_parser("doctor", help="check the local Touch Mapper engine")
-    for command in (generate, doctor):
+    tile = commands.add_parser(
+        "tile", help="generate adjoining map tiles with alignment keys for assembly",
+    )
+    for command in (generate, doctor, tile):
         command.add_argument("--runtime", type=Path, help="upstream checkout (default: TOUCH_MAPPER_RUNTIME)")
         command.add_argument("-v", "--verbose", action="store_true", help="show converter logs")
     sources = generate.add_mutually_exclusive_group(required=True)
@@ -55,6 +66,14 @@ def parser():
     markers.add_argument("--hide-marker", action="store_true", help="omit the default center marker")
     for kind in ("road", "path", "building", "railway"):
         generate.add_argument(f"--{kind}-height-mm", type=number, help=f"override {kind} relief; 0 omits this category")
+    tile.add_argument("--bbox", nargs=4, type=number, required=True, metavar=("WEST", "SOUTH", "EAST", "NORTH"))
+    tile.add_argument("--tiles", type=tiles_arg, required=True, metavar="COLSxROWS", help="tile grid, e.g. 2x2")
+    tile.add_argument("-o", "--out-dir", required=True, type=Path, help="new directory holding one sub-directory per tile")
+    tile.add_argument("--scale", type=int, default=3100, metavar="N", help="print scale 1:N (default: 3100)")
+    tile.add_argument("--content-mode", choices=MODES, default="normal")
+    tile.add_argument("--road-density", type=number, help="major road retention, 1\u2013100 (default: 10)")
+    for kind in ("road", "path", "building", "railway"):
+        tile.add_argument(f"--{kind}-height-mm", type=number, help=f"override {kind} relief; 0 omits this category")
     indoor = commands.add_parser("hkstp-floor", help="make a tactile STL of Green 18's ground floor from CSDI")
     floor_source = indoor.add_mutually_exclusive_group(required=True)
     floor_source.add_argument("--building", choices=(hkstp.BUILDING,))
@@ -237,6 +256,117 @@ def generate(runtime: Runtime, args):
     return manifest
 
 
+def validate_tile(args):
+    if not 1 <= args.scale <= 1_000_000:
+        raise ValueError("scale must be between 1 and 1,000,000")
+    if args.road_density is not None and (
+        args.content_mode != "only-big-roads" or not 1 <= args.road_density <= 100
+    ):
+        raise ValueError("--road-density must be 1\u2013100 and requires --content-mode only-big-roads")
+    for kind in ("road", "path", "building", "railway"):
+        height = getattr(args, f"{kind}_height_mm")
+        if height is not None and not (0 <= height <= 50.8):
+            raise ValueError(f"--{kind}-height-mm must be between 0 and 50.8")
+    if args.content_mode == "no-buildings" and args.building_height_mm not in (None, 0):
+        raise ValueError("--building-height-mm conflicts with --content-mode no-buildings")
+
+
+def tile_maps(runtime: Runtime, args):
+    """Generate a grid of adjoining map tiles with alignment keys."""
+    validate_tile(args)
+    cols, rows = args.tiles
+    bounds = Bounds(*args.bbox)
+    tiles = tiling.split_bounds(bounds, cols, rows)
+    output = args.out_dir.absolute()
+    if output.exists() or output.is_symlink():
+        raise ValueError(f"output directory already exists: {output}")
+    if not output.parent.is_dir():
+        raise ValueError(f"output parent directory does not exist: {output.parent}")
+    output.mkdir()
+    entries = []
+    for row, tile_row in enumerate(tiles):
+        for col, tile_bounds in enumerate(tile_row):
+            name = tiling.tile_name(row, col)
+            print(f"Generating {name}", file=sys.stderr, flush=True)
+            tile_args = argparse.Namespace(**vars(args))
+            tile_args.bbox = list(tile_bounds.values)
+            tile_args.out_dir = output / name
+            tile_args.osm = None
+            tile_args.center = None
+            tile_args.width_cm = None
+            tile_args.height_cm = None
+            tile_args.marker = None
+            tile_args.hide_marker = False
+            tile_args.no_borders = False
+            tile_args.hk_tactile_paving = False
+            tile_args.hk_poi = False
+            tile_args.hkstp_landmarks = False
+            generate(runtime, tile_args)
+            keys = [edge for edge, has in (
+                ("north", row > 0), ("east", col < cols - 1),
+            ) if has]
+            notches = [edge for edge, has in (
+                ("south", row < rows - 1), ("west", col > 0),
+            ) if has]
+            tiling.apply_tabs(
+                tile_args.out_dir / "map.stl",
+                north=row > 0, east=col < cols - 1, south=row < rows - 1, west=col > 0,
+            )
+            entries.append({
+                "name": name,
+                "row": row,
+                "col": col,
+                "bbox": list(tile_bounds.values),
+                "keys": keys,
+                "notches": notches,
+            })
+    (output / "assembly.md").write_text(assembly_guide(args.scale, cols, rows, entries), encoding="utf-8")
+    manifest = {
+        "outputDir": str(output),
+        "bbox": list(bounds.values),
+        "grid": {"cols": cols, "rows": rows},
+        "scale": args.scale,
+        "tiles": entries,
+        "attribution": ATTRIBUTION,
+    }
+    (output / "tiles.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return manifest
+
+
+def assembly_guide(scale: int, cols: int, rows: int, entries):
+    lines = [
+        "# Tiled tactile map assembly",
+        "",
+        f"Print every tile at 100%; all tiles share scale 1:{scale}.",
+        "Rows are numbered from the north (top) row, columns from the west.",
+        "",
+        "## Tiles",
+        "",
+        "| Tile | Position | Keys | Notches |",
+        "|---|---|---|---|",
+    ]
+    for entry in entries:
+        lines.append(
+            f"| {entry['name']} | row {entry['row'] + 1}, column {entry['col'] + 1} "
+            f"| {', '.join(entry['keys']) or '-'} | {', '.join(entry['notches']) or '-'} |"
+        )
+    lines += [
+        "",
+        "## Assembly",
+        "",
+        "1. Arrange the tiles north-up: row 1 at the top, column 1 on the left.",
+        "2. Butt neighbouring edges together; each key on a north or east edge",
+        "   fits the notch on the matching south or west edge of its neighbour.",
+        "3. Glue the assembled grid to a backing board, keeping the edges tight.",
+        "",
+        "Map features are trimmed at tile edges and continue on the adjoining",
+        "tile; read across the joints. Streets and buildings cut by a seam are",
+        "split between two tiles by design.",
+        "",
+    ]
+    return "\n".join(lines)
+
+
 def main(argv=None):
     args = parser().parse_args(argv)
     try:
@@ -259,6 +389,8 @@ def main(argv=None):
             return 0
         if args.command == "generate":
             validate(args)
+        if args.command == "tile":
+            validate_tile(args)
         runtime_path = args.runtime or os.environ.get("TOUCH_MAPPER_RUNTIME")
         if not runtime_path:
             raise ValueError("set TOUCH_MAPPER_RUNTIME or pass --runtime (see README for Docker or native setup)")
@@ -266,6 +398,8 @@ def main(argv=None):
         if args.command == "doctor":
             runtime.check()
             print(f"Touch Mapper runtime ready: {runtime.path}")
+        elif args.command == "tile":
+            print(json.dumps(tile_maps(runtime, args)))
         else:
             print(json.dumps(generate(runtime, args)))
     except (OSError, ValueError, ParseError, DefusedXmlException) as exc:

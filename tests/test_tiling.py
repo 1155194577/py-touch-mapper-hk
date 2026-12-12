@@ -1,0 +1,168 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from manifold3d import Manifold, OpType
+
+from touch_mapper import tiling
+from touch_mapper.osm import Bounds
+from touch_mapper.print_mesh import _load_shells, _solid_facets, _write_stl
+
+BASE = 114.2, 22.4, 114.22, 22.42
+WIDTH_MM = 80.0
+HEIGHT_MM = 100.0
+FRAME_HEIGHT_MM = 3.2
+
+
+def framed_tile():
+    """A stand-in tile: flat base plus a raised border frame of known height."""
+    base = Manifold.cube((WIDTH_MM, HEIGHT_MM, 0.6))
+    outer = Manifold.cube((WIDTH_MM, HEIGHT_MM, FRAME_HEIGHT_MM))
+    inner = Manifold.cube((WIDTH_MM - 2.4, HEIGHT_MM - 2.4, FRAME_HEIGHT_MM)).translate((1.2, 1.2, 0))
+    return base + (outer - inner)
+
+
+def write_tile(path: Path, solid: Manifold):
+    _write_stl(path, _solid_facets(path.name, solid, single_piece=True))
+
+
+def load(path: Path):
+    return Manifold.batch_boolean(_load_shells(path, repair=True), OpType.Add)
+
+
+class SplitBoundsTest(unittest.TestCase):
+    def test_grid_shape_and_order(self):
+        tiles = tiling.split_bounds(Bounds(*BASE), 3, 2)
+        self.assertEqual(len(tiles), 2)
+        self.assertEqual([len(row) for row in tiles], [3, 3])
+        # Rows run north to south, columns west to east.
+        self.assertAlmostEqual(tiles[0][0].north, BASE[3])
+        self.assertEqual(tiles[0][0].west, BASE[0])
+        self.assertAlmostEqual(tiles[-1][-1].south, BASE[1])
+        self.assertEqual(tiles[-1][-1].east, BASE[2])
+        self.assertAlmostEqual(tiles[0][0].south, tiles[1][0].north)
+
+    def test_tiles_are_contiguous_and_valid(self):
+        tiles = tiling.split_bounds(Bounds(*BASE), 2, 2)
+        for row in tiles:
+            for col in range(1, len(row)):
+                self.assertEqual(row[col].west, row[col - 1].east)
+        for above, below in zip(tiles, tiles[1:]):
+            for left, right in zip(above, below):
+                self.assertEqual(left.south, right.north)
+                self.assertEqual(left.west, right.west)
+                self.assertEqual(left.east, right.east)
+
+    def test_tiles_have_equal_print_height(self):
+        tiles = tiling.split_bounds(Bounds(*BASE), 1, 4)
+        heights = [round(tile[0].print_dimensions(1000)[1], 6) for tile in tiles]
+        self.assertEqual(len(set(heights)), 1)
+
+    def test_rejects_absurd_grids(self):
+        with self.assertRaises(ValueError):
+            tiling.split_bounds(Bounds(*BASE), 0, 2)
+        with self.assertRaises(ValueError):
+            tiling.split_bounds(Bounds(*BASE), 11, 1)
+
+    def test_tile_name_counts_from_north_west(self):
+        self.assertEqual(tiling.tile_name(0, 0), "tile-r1c1")
+        self.assertEqual(tiling.tile_name(1, 2), "tile-r2c3")
+
+
+class ApplyTabsTest(unittest.TestCase):
+    def test_keys_and_notches_change_the_solid(self):
+        with tempfile.TemporaryDirectory() as name:
+            path = Path(name) / "map.stl"
+            write_tile(path, framed_tile())
+            original = load(path)
+            tiling.apply_tabs(path, north=True, south=True)
+            changed = load(path)
+            self.assertEqual(len(changed.decompose()), 1)
+            # The north key adds material; the south notch removes more.
+            self.assertGreater(changed.volume(), original.volume())
+            self.assertLess(changed.bounding_box()[5], FRAME_HEIGHT_MM + tiling.KEY_DEPTH_MM + 0.01)
+
+    def test_neighbouring_tabs_mate(self):
+        with tempfile.TemporaryDirectory() as name:
+            work = Path(name)
+            south_tile, north_tile = work / "south.stl", work / "north.stl"
+            write_tile(south_tile, framed_tile())
+            write_tile(north_tile, framed_tile())
+            tiling.apply_tabs(south_tile, north=True)
+            tiling.apply_tabs(north_tile, south=True)
+            key_solid, socket_solid = load(south_tile), load(north_tile)
+            shifted = key_solid.translate((0, HEIGHT_MM, 0))
+            overlap = Manifold.batch_boolean([shifted, socket_solid], OpType.Intersect)
+            # The key sits inside the notch void, so the assembled solids touch
+            # but do not interpenetrate beyond the fit clearance.
+            self.assertLess(overlap.volume(), 0.05)
+            self.assertEqual(len(key_solid.decompose()), 1)
+            self.assertEqual(len(socket_solid.decompose()), 1)
+
+    def test_outer_edges_are_untouched(self):
+        with tempfile.TemporaryDirectory() as name:
+            path = Path(name) / "map.stl"
+            write_tile(path, framed_tile())
+            tiling.apply_tabs(path, east=True)
+            changed = load(path)
+            # An east key protrudes past the print edge by the key depth.
+            self.assertAlmostEqual(changed.bounding_box()[3], WIDTH_MM + tiling.KEY_DEPTH_MM, places=3)
+
+    def test_requires_a_border_frame(self):
+        with tempfile.TemporaryDirectory() as name:
+            path = Path(name) / "map.stl"
+            write_tile(path, Manifold.cube((WIDTH_MM, HEIGHT_MM, 2.0)))
+            with self.assertRaises(ValueError):
+                tiling.apply_tabs(path, north=True)
+
+    def test_noop_without_edges(self):
+        with tempfile.TemporaryDirectory() as name:
+            path = Path(name) / "map.stl"
+            write_tile(path, framed_tile())
+            before = path.stat().st_mtime_ns
+            tiling.apply_tabs(path)
+            self.assertEqual(path.stat().st_mtime_ns, before)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class TileMapsTest(unittest.TestCase):
+    def test_grid_runs_generate_per_tile_and_adds_tabs(self):
+        import argparse
+        import json
+        from unittest.mock import patch
+
+        from touch_mapper import cli
+
+        args = argparse.Namespace(
+            bbox=list(BASE), tiles=(2, 2), scale=2100, out_dir=Path("grid"),
+            content_mode="normal", road_density=None, building_height_mm=None,
+            road_height_mm=None, path_height_mm=None, railway_height_mm=None,
+        )
+        with tempfile.TemporaryDirectory() as name:
+            args.out_dir = Path(name) / "grid"
+            with patch.object(cli, "generate") as fake, patch.object(cli.tiling, "apply_tabs") as tabs:
+                fake.return_value = {}
+                manifest = cli.tile_maps(object(), args)
+            self.assertEqual(fake.call_count, 4)
+            self.assertEqual(tabs.call_count, 4)
+            names = sorted(call.args[1].out_dir.name for call in fake.call_args_list)
+            self.assertEqual(names, ["tile-r1c1", "tile-r1c2", "tile-r2c1", "tile-r2c2"])
+            self.assertEqual(sorted(p.name for p in args.out_dir.iterdir()), ["assembly.md", "tiles.json"])
+            # The north-west tile has a key on its east and a notch on its south...
+            tabs.assert_any_call(
+                args.out_dir / "tile-r1c1" / "map.stl",
+                north=False, east=True, south=True, west=False,
+            )
+            # ...and the south-east tile the mirror image.
+            tabs.assert_any_call(
+                args.out_dir / "tile-r2c2" / "map.stl",
+                north=True, east=False, south=False, west=True,
+            )
+            self.assertEqual(manifest["grid"], {"cols": 2, "rows": 2})
+            self.assertEqual(len(manifest["tiles"]), 4)
+            recorded = json.loads((args.out_dir / "tiles.json").read_text())
+            self.assertEqual([t["name"] for t in recorded["tiles"]], manifest and
+                             [t["name"] for t in manifest["tiles"]])
