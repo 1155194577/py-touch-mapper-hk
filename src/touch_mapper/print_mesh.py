@@ -398,8 +398,16 @@ def _additional_relief(build, rest, ways):
 def finalize_stls(directory: Path, *, blender_relief=False, has_borders=False, build_additional_relief=None,
                   blender_scale=None, building_height_mm=None):
     rest_path, ways_path = (directory / name for name in ("map-rest.stl", "map-ways.stl"))
-    rest = Manifold.batch_boolean(_load_shells(rest_path, repair=True), OpType.Add)
-    ways = Manifold.batch_boolean(_load_shells(ways_path, repair=True), OpType.Add)
+    paths = (directory / "map.stl", rest_path, ways_path)
+    try:
+        rest = Manifold.batch_boolean(_load_shells(rest_path, repair=True), OpType.Add)
+        ways = Manifold.batch_boolean(_load_shells(ways_path, repair=True), OpType.Add)
+    except ValueError:
+        if not (blender_relief and has_borders and build_additional_relief is None):
+            raise
+        for path, data in zip(paths, tuple(_reconstructed_facets(paths, 0, has_borders, None))):
+            _write_stl(path, data)
+        return 0
     if rest.status() != Error.NoError or rest.is_empty():
         raise _error(rest_path.name, "the map is missing a solid base")
     if ways.status() != Error.NoError:
@@ -446,7 +454,6 @@ def finalize_stls(directory: Path, *, blender_relief=False, has_borders=False, b
         raise _error("map.stl", "the base is not on the build plane")
     offset = (0, 0, -bottom)
     # The split models share coordinates; the base and other relief keep priority.
-    paths = (directory / "map.stl", rest_path, ways_path)
     facets = None
     if reconstruct_roofs:
         facets = tuple(_reconstructed_facets(paths, bottom, has_borders, None, clip_ways=not has_borders, removed=removed))

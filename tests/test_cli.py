@@ -153,6 +153,21 @@ class CliTest(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("TOUCH_MAPPER_TEST_ENGINE") == "1", "requires the built Touch Mapper engine")
 class RealEngineTest(unittest.TestCase):
+    def test_tile_retries_same_output_after_osm_rejects_area(self):
+        with tempfile.TemporaryDirectory() as root:
+            output = Path(root) / "tiles"
+            command = ["tile", "--tiles", "2x1", "-o", str(output), "--bbox"]
+            smaller = list(map(str, read_bounds(FIXTURE).values))
+            error = urllib.error.HTTPError("https://api.openstreetmap.org", 400, "Bad Request", None, None)
+            with patch("cairosvg.url.urlopen", urllib.request.urlopen), \
+                 patch("urllib.request.urlopen", side_effect=[error, io.BytesIO(FIXTURE.read_bytes())]) as download, \
+                 contextlib.redirect_stderr(io.StringIO()) as stderr, contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(command + ["23.99", "59.99", "24.01", "60.01"]), 1)
+                self.assertIn("OpenStreetMap rejected the area", stderr.getvalue())
+                self.assertEqual(main(command + smaller), 0, stderr.getvalue())
+            self.assertEqual(download.call_count, 2)
+            self.assertEqual(json.loads((output / "tiles.json").read_text())["outputDir"], str(output))
+
     def render(self, input_path, output, *options, scale=2100):
         process = subprocess.run(
             [sys.executable, "-m", "touch_mapper", "generate", "--osm", str(input_path),
