@@ -20,8 +20,12 @@ export async function places(request,url,env) {
     const dy=120/111320,dx=150/(111320*Math.cos(lat*Math.PI/180));
     const bbox=[lat-dy,lon-dx,lat+dy,lon+dx].join(',');
     const query=`[out:json][timeout:12];(way[building](${bbox});way[highway](${bbox}););out geom;`;
-    const r=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',headers:{...headers,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({data:query}),signal:AbortSignal.timeout(16000)});
-    if(!r.ok)throw Error('Map data is busy. Try again or use a floor plan.');
-    const data=await r.json();return Response.json({elements:data.elements||[]});
+    // This public instance permits interactive apps; the FOSSGIS default
+    // discourages them and can queue even small imports beyond our timeout.
+    const r=await fetch('https://overpass.private.coffee/api/interpreter',{method:'POST',headers:{...headers,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({data:query}),signal:AbortSignal.timeout(16000)});
+    if(!r.ok||!r.headers.get('Content-Type')?.includes('application/json'))throw Error('Map data is busy. Try again or use a floor plan.');
+    const data=await r.json();
+    if(data.remark||!Array.isArray(data.elements))throw Error('Map data is incomplete. Try again or use a floor plan.');
+    return Response.json({elements:data.elements});
   } catch(e){return Response.json({error:e.name==='TimeoutError'?'Map service timed out. Try again or upload a floor plan.':e.message},{status:502});}
 }

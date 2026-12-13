@@ -24,3 +24,20 @@ test('border searches exclude Shenzhen before taking five Hong Kong results',asy
   const response=await places(request,new URL(request.url),{CREATION_LIMIT:{limit:async()=>({success:true})}});
   const result=await response.json();assert.equal(result.length,5);assert.deepEqual(result.map(p=>p.name),local.slice(0,5).map(p=>p.display_name));
 });
+test('map imports use the app-friendly Overpass instance and preserve geometry',async t=>{
+  const elements=[{type:'way',tags:{building:'yes'},geometry:[{lat:22.426,lon:114.211}]}];
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    assert.equal(url,'https://overpass.private.coffee/api/interpreter');assert.equal(options.method,'POST');
+    const query=options.body.get('data');assert.match(query,/way\[building\]/);assert.match(query,/way\[highway\]/);assert.match(query,/out geom/);
+    return Response.json({elements});
+  });
+  const request=new Request('https://studio.test/api/map-data?lat=22.4262461&lon=114.2112753');
+  const response=await places(request,new URL(request.url),{CREATION_LIMIT:{limit:async()=>({success:true})}});
+  assert.equal(response.status,200);assert.deepEqual(await response.json(),{elements});
+});
+test('Overpass partial/error responses are not presented as a successful empty map',async t=>{
+  t.mock.method(globalThis,'fetch',async()=>Response.json({remark:'runtime error: Query timed out',elements:[]}));
+  const request=new Request('https://studio.test/api/map-data?lat=22.4262461&lon=114.2112753');
+  const response=await places(request,new URL(request.url),{CREATION_LIMIT:{limit:async()=>({success:true})}});
+  assert.equal(response.status,502);assert.match((await response.json()).error,/incomplete/);
+});
