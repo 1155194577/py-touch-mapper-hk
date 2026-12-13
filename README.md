@@ -98,8 +98,8 @@ touch-mapper tile --bbox 114.16 22.27 114.20 22.31 --tiles 2x2 \
   --scale 2100 -o kowloon-grid
 ```
 
-Keep the default borders: the keys mount on the raised border frame, and
-their vertical extent is measured from each finished STL. Tiles are named
+The keys mount on the raised border frame in both the combined STL and
+the split STLs for multi-material printing. Tiles are named
 `tile-rROWcCOL`, with rows numbered from the north (top) row and columns from
 the west. Map features are trimmed at tile edges and continue on the
 adjoining tile, so read across the joints.

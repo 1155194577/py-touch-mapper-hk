@@ -68,6 +68,13 @@ class SplitBoundsTest(unittest.TestCase):
         self.assertEqual(tiling.tile_name(0, 0), "tile-r1c1")
         self.assertEqual(tiling.tile_name(1, 2), "tile-r2c3")
 
+    def test_preserves_outer_bounds_exactly(self):
+        bounds = Bounds(114.209, 22.426, 114.213, 22.43)
+        tiles = tiling.split_bounds(bounds, 2, 2)
+        self.assertEqual(tiles[0][0].north, bounds.north)
+        self.assertEqual(tiles[-1][-1].south, bounds.south)
+        self.assertEqual(tiles[-1][-1].east, bounds.east)
+
 
 class ApplyTabsTest(unittest.TestCase):
     def test_keys_and_notches_change_the_solid(self):
@@ -107,6 +114,38 @@ class ApplyTabsTest(unittest.TestCase):
             changed = load(path)
             # An east key protrudes past the print edge by the key depth.
             self.assertAlmostEqual(changed.bounding_box()[3], WIDTH_MM + tiling.KEY_DEPTH_MM, places=3)
+
+    def test_rectangular_neighbours_mate_on_both_axes_above_build_plane(self):
+        for key, notch, axis in (("north", "south", 1), ("east", "west", 0)):
+            with self.subTest(key=key), tempfile.TemporaryDirectory() as name:
+                key_path = Path(name) / "key.stl"
+                notch_path = Path(name) / "notch.stl"
+                write_tile(key_path, framed_tile())
+                write_tile(notch_path, framed_tile().scale((1.02, 0.99, 0.85)))
+                footprint = WIDTH_MM, HEIGHT_MM
+                tiling.apply_tabs(key_path, **{key: True}, dimensions=footprint)
+                tiling.apply_tabs(notch_path, **{notch: True}, dimensions=footprint)
+                positive, negative = load(key_path), load(notch_path)
+                outward = [0, 0, 0]
+                outward[axis] = footprint[axis]
+                tab = positive.trim_by_plane(tuple(int(i == axis) for i in range(3)), footprint[axis])
+                self.assertGreater(tab.volume(), 15)
+                self.assertAlmostEqual(tab.bounding_box()[2], tiling.KEY_BOTTOM_MM)
+                self.assertAlmostEqual((tab.bounding_box()[1 - axis] + tab.bounding_box()[4 - axis]) / 2,
+                                       footprint[1 - axis] / 2)
+                self.assertLess((positive ^ negative.translate(outward)).volume(), 0.001)
+
+    def test_split_stls_keep_the_same_keyed_geometry(self):
+        with tempfile.TemporaryDirectory() as name:
+            full, rest, ways = (Path(name) / part for part in ("map.stl", "map-rest.stl", "map-ways.stl"))
+            frame = framed_tile()
+            road = Manifold.cube((4, 4, 1)).translate((38, 1.2, 0.6))
+            write_tile(full, frame + road)
+            write_tile(rest, frame)
+            _write_stl(ways, _solid_facets(ways.name, road))
+            tiling.apply_tabs(full, east=True, south=True)
+            self.assertGreater(load(rest).bounding_box()[3], WIDTH_MM)
+            self.assertAlmostEqual(load(full).volume(), load(rest).volume() + load(ways).volume(), places=3)
 
     def test_requires_a_border_frame(self):
         with tempfile.TemporaryDirectory() as name:
@@ -155,11 +194,13 @@ class TileMapsTest(unittest.TestCase):
             tabs.assert_any_call(
                 args.out_dir / "tile-r1c1" / "map.stl",
                 north=False, east=True, south=True, west=False,
+                dimensions=(manifest["tileWidthMm"], manifest["tileHeightMm"]),
             )
             # ...and the south-east tile the mirror image.
             tabs.assert_any_call(
                 args.out_dir / "tile-r2c2" / "map.stl",
                 north=True, east=False, south=False, west=True,
+                dimensions=(manifest["tileWidthMm"], manifest["tileHeightMm"]),
             )
             self.assertEqual(manifest["grid"], {"cols": 2, "rows": 2})
             self.assertEqual(len(manifest["tiles"]), 4)

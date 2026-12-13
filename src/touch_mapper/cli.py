@@ -135,7 +135,7 @@ def stage_input(args, osm: Path):
     return read_bounds(osm)
 
 
-def generate(runtime: Runtime, args):
+def generate(runtime: Runtime, args, *, print_dimensions=None):
     output = args.out_dir.absolute()
     if output.exists() or output.is_symlink():
         raise ValueError(f"output directory already exists: {output}")
@@ -146,7 +146,7 @@ def generate(runtime: Runtime, args):
         work = Path(workspace)
         osm = work / "map.osm"
         bounds = stage_input(args, osm)
-        dimensions = bounds.print_dimensions(args.scale)
+        dimensions = print_dimensions if print_dimensions is not None else bounds.print_dimensions(args.scale)
         check_dimensions(dimensions)
         marker_point = None if args.hide_marker else args.marker or args.center
         marker = json.dumps(bounds.marker(*marker_point, args.scale)) if marker_point else None
@@ -277,6 +277,10 @@ def tile_maps(runtime: Runtime, args):
     cols, rows = args.tiles
     bounds = Bounds(*args.bbox)
     tiles = tiling.split_bounds(bounds, cols, rows)
+    width, height = bounds._span_meters()
+    dimensions = round(width * 100 / (args.scale * cols), 2), round(height * 100 / (args.scale * rows), 2)
+    check_dimensions(dimensions)
+    dimensions_mm = tuple(cm * 10 for cm in dimensions)
     output = args.out_dir.absolute()
     if output.exists() or output.is_symlink():
         raise ValueError(f"output directory already exists: {output}")
@@ -301,7 +305,7 @@ def tile_maps(runtime: Runtime, args):
             tile_args.hk_tactile_paving = False
             tile_args.hk_poi = False
             tile_args.hkstp_landmarks = False
-            generate(runtime, tile_args)
+            generate(runtime, tile_args, print_dimensions=dimensions)
             keys = [edge for edge, has in (
                 ("north", row > 0), ("east", col < cols - 1),
             ) if has]
@@ -311,6 +315,7 @@ def tile_maps(runtime: Runtime, args):
             tiling.apply_tabs(
                 tile_args.out_dir / "map.stl",
                 north=row > 0, east=col < cols - 1, south=row < rows - 1, west=col > 0,
+                dimensions=dimensions_mm,
             )
             entries.append({
                 "name": name,
@@ -326,6 +331,8 @@ def tile_maps(runtime: Runtime, args):
         "bbox": list(bounds.values),
         "grid": {"cols": cols, "rows": rows},
         "scale": args.scale,
+        "tileWidthMm": dimensions_mm[0],
+        "tileHeightMm": dimensions_mm[1],
         "tiles": entries,
         "attribution": ATTRIBUTION,
     }

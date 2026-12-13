@@ -3,16 +3,15 @@
 Every tile is a normal ``generate`` run on a sub-bounds at the same scale.
 Afterwards small keys (north and east interior edges) and matching notches
 (south and west interior edges) are machined into the raised border frame of
-each tile's ``map.stl``, so neighbours register when the tiles are butted
+each tile's printable STLs, so neighbours register when the tiles are butted
 together on a backing board. The keys live inside the border band the pinned
-converter draws around every map; their vertical extent is measured from the
-finished STL instead of assumed from converter constants.
+converter draws around every map.
 """
 
 import math
 from pathlib import Path
 
-from manifold3d import CrossSection, Error, Manifold, OpType
+from manifold3d import CrossSection, Manifold, OpType
 
 from .osm import Bounds, mercator_y
 from .print_mesh import (
@@ -26,12 +25,10 @@ from .print_mesh import (
 KEY_DEPTH_MM = 2.4  # how far a key protrudes; how deep a notch is cut
 KEY_LENGTH_MM = 6.0  # key span along the edge
 KEY_LEAD_MM = 0.6  # chamfer on the key tip for easier insertion
-KEY_PROBE_MM = 4.0  # probe box half-length along the edge when measuring the band
-BAND_WIDTH_MM = 1.2  # pinned upstream converter/tactile_constants.py frame width
 CLEARANCE_MM = 0.2  # notches are larger than keys by this much per side
-FLOOR_MM = 0.2  # key bottom above the notch bottom
-MIN_BAND_TOP_MM = 2.4  # shortest usable frame band top for a 1 mm key
-CAP_MM = 0.35  # material left above a notch
+KEY_BOTTOM_MM = BASE_HEIGHT_MM + 0.25
+KEY_TOP_MM = 2.2  # pinned frame top is 2.79 mm above the build plane
+KEY_JOIN_MM = 0.05
 
 
 def _mercator_lat(y):
@@ -53,10 +50,11 @@ def split_bounds(bounds: Bounds, cols: int, rows: int):
     step_x = (bounds.east - bounds.west) / cols
     tiles = []
     for row in range(rows):
-        north = _mercator_lat(north_y - row * step_y)
-        south = _mercator_lat(north_y - (row + 1) * step_y)
+        north = bounds.north if row == 0 else _mercator_lat(north_y - row * step_y)
+        south = bounds.south if row == rows - 1 else _mercator_lat(north_y - (row + 1) * step_y)
         tiles.append([
-            Bounds(bounds.west + col * step_x, south, bounds.west + (col + 1) * step_x, north)
+            Bounds(bounds.west + col * step_x, south,
+                   bounds.east if col == cols - 1 else bounds.west + (col + 1) * step_x, north)
             for col in range(cols)
         ])
     return tiles
@@ -67,99 +65,73 @@ def tile_name(row: int, col: int):
     return f"tile-r{row + 1}c{col + 1}"
 
 
-def _band_top(solid: Manifold, edge: str, center: float):
-    """Measure the top of the raised border frame at the middle of an edge."""
-    x0, y0, _, x1, y1, _ = solid.bounding_box()
-    depth = BAND_WIDTH_MM + 0.05
-    if edge == "north":
-        size, offset = (2 * KEY_PROBE_MM, depth, 20), (center - KEY_PROBE_MM, y1 - depth, -1)
-    elif edge == "south":
-        size, offset = (2 * KEY_PROBE_MM, depth, 20), (center - KEY_PROBE_MM, y0, -1)
-    elif edge == "east":
-        size, offset = (depth, 2 * KEY_PROBE_MM, 20), (x1 - depth, center - KEY_PROBE_MM, -1)
-    else:
-        size, offset = (depth, 2 * KEY_PROBE_MM, 20), (x0, center - KEY_PROBE_MM, -1)
-    probe = Manifold.cube(size).translate(offset)
-    band = Manifold.batch_boolean([solid, probe], OpType.Intersect)
-    if band.is_empty():
-        raise ValueError(f"map has no raised border on its {edge} edge; alignment keys need the default borders")
-    top = band.bounding_box()[5]
-    if top < MIN_BAND_TOP_MM:
-        raise ValueError(f"map border on the {edge} edge is too short for alignment keys")
-    return top
-
-
-def _key_section():
-    """Trapezoid cross-section: wide mouth at y=0, chamfered tip at y=KEY_DEPTH_MM."""
-    thin = 0.01
-    mouth = CrossSection.square((KEY_LENGTH_MM, thin), center=True).translate((0, thin / 2))
-    tip = CrossSection.square((KEY_LENGTH_MM - 2 * KEY_LEAD_MM, thin), center=True).translate(
-        (0, KEY_DEPTH_MM - thin / 2)
-    )
-    return CrossSection.compose([mouth, tip]).hull()
-
-
-def _notch_section():
-    """Notch cross-section: the key profile grown by the fit clearance, with its
-    wide mouth reaching 1 mm past the edge face for a clean cut."""
-    thin = 0.01
-    length = KEY_LENGTH_MM + 2 * CLEARANCE_MM
-    depth = KEY_DEPTH_MM + CLEARANCE_MM
-    mouth = CrossSection.square((length, thin), center=True).translate((0, -1 + thin / 2))
-    tip = CrossSection.square((length - 2 * KEY_LEAD_MM, thin), center=True).translate((0, depth - thin / 2))
-    return CrossSection.compose([mouth, tip]).hull()
-
-
-def _prism(section, section_width: float, edge: str, edge_coord: float, center: float, z_bottom: float, z_top: float):
-    """Extrude a tab cross-section onto one edge and place it in map coordinates.
-
-    The section runs from its mouth at local y=0 towards +y; ``rotate(-90)``
-    turns that into +x for the east and west edges. ``edge_coord`` is the map
-    coordinate of the edge face.
-    """
+def _prism(edge, edge_coord, center, *, notch):
+    clearance = CLEARANCE_MM if notch else 0
+    start = -1 if notch else -KEY_JOIN_MM
+    mouth = KEY_LENGTH_MM / 2 + clearance
+    tip = mouth - KEY_LEAD_MM
+    contour = [(-mouth, start), (mouth, start), (mouth, 0), (tip, KEY_DEPTH_MM)]
+    if notch:
+        contour.extend([(tip, KEY_DEPTH_MM + clearance), (-tip, KEY_DEPTH_MM + clearance)])
+    contour.extend([(-tip, KEY_DEPTH_MM), (-mouth, 0)])
+    section = CrossSection([contour])
+    bottom = KEY_BOTTOM_MM - clearance
+    height = KEY_TOP_MM + clearance - bottom
     if edge in ("north", "south"):
-        return section.extrude(z_top - z_bottom).translate((center - section_width / 2, edge_coord, 0))
-    # Rotate the section, not the solid: Manifold.rotate is unusable here.
-    return section.rotate(-90).extrude(z_top - z_bottom).translate((edge_coord, center, 0))
+        return section.extrude(height).translate((center, edge_coord, bottom))
+    return section.rotate(-90).extrude(height).translate((edge_coord, center, bottom))
 
 
-def apply_tabs(stl_path: Path, *, north=False, east=False, south=False, west=False):
+def apply_tabs(stl_path: Path, *, north=False, east=False, south=False, west=False, dimensions=None):
     """Machine alignment keys and notches into a finished tile's map STL.
 
     Keys protrude from the north and east interior edges; matching notches are
-    cut into the south and west interior edges. The STL is rewritten in place.
+    cut into the south and west interior edges. Dimensions, if given, are the
+    shared tile footprint in millimetres. The STLs are rewritten in place.
     """
     wanted = (("north", north), ("east", east), ("south", south), ("west", west))
-    if not any(flag for _, flag in wanted):
+    if not any(flag for _, flag in wanted) and dimensions is None:
         return
-    solid = Manifold.batch_boolean(_load_shells(stl_path, repair=True), OpType.Add)
-    x0, y0, z0, x1, y1, _ = solid.bounding_box()
-    if abs(z0) > 0.5:
+    paths = (stl_path, stl_path.with_name("map-rest.stl"), stl_path.with_name("map-ways.stl"))
+    solids = {path: Manifold.batch_boolean(_load_shells(path), OpType.Add)
+              for path in paths if path == stl_path or path.is_file()}
+    full = solids[stl_path]
+    x0, y0, z0, x1, y1, _ = solids.get(paths[1], full).bounding_box()
+    if z0 != 0:
         raise ValueError(f"cannot add alignment keys to {stl_path.name}: the base is not on the build plane")
-    width, height = x1 - x0, y1 - y0
-    z_bottom = BASE_HEIGHT_MM + FLOOR_MM
-    key_top = notch_top = None
+    if dimensions is not None:
+        width, height = dimensions
+        solids = {path: solid.translate((-x0, -y0, 0)).scale((width / (x1 - x0), height / (y1 - y0), 1))
+                  for path, solid in solids.items()}
+        full = solids[stl_path]
+        x0, y0, x1, y1 = 0, 0, width, height
     additions, removals = [], []
     for edge, flag in wanted:
         if not flag:
             continue
-        center = (y0 + y1) / 2 if edge in ("north", "south") else (x0 + x1) / 2
+        center = (x0 + x1) / 2 if edge in ("north", "south") else (y0 + y1) / 2
         edge_coord = y1 if edge == "north" else y0 if edge == "south" else x1 if edge == "east" else x0
-        band = _band_top(solid, edge, center)
-        z_top = band - CAP_MM
-        if z_top - z_bottom < 1.0:
-            raise ValueError(f"map border on the {edge} edge is too short for alignment keys")
-        if edge in ("north", "east"):
-            additions.append(_prism(_key_section(), KEY_LENGTH_MM, edge, edge_coord, center, z_bottom, z_top))
+        notch = edge in ("south", "west")
+        inward = edge_coord if notch else edge_coord - KEY_JOIN_MM
+        z_top = KEY_TOP_MM + (CLEARANCE_MM if notch else 0)
+        if edge in ("north", "south"):
+            probe = Manifold.cube((KEY_LENGTH_MM, KEY_JOIN_MM, KEY_JOIN_MM))
+            probe = probe.translate((center - KEY_LENGTH_MM / 2, inward, z_top))
         else:
-            removals.append(_prism(
-                _notch_section(), KEY_LENGTH_MM + 2 * CLEARANCE_MM,
-                edge, edge_coord, center, BASE_HEIGHT_MM, z_top + FLOOR_MM,
-            ))
-    for prism in additions:
-        solid = solid + prism
-    for prism in removals:
-        solid = solid - prism
-    if solid.status() != Error.NoError or solid.is_empty():
-        raise ValueError(f"could not add alignment keys to {stl_path.name}")
-    _write_stl(stl_path, _solid_facets(stl_path.name, solid, single_piece=True))
+            probe = Manifold.cube((KEY_JOIN_MM, KEY_LENGTH_MM, KEY_JOIN_MM))
+            probe = probe.translate((inward, center - KEY_LENGTH_MM / 2, z_top))
+        if (full ^ probe).volume() < probe.volume() * 0.9:
+            raise ValueError(f"map has no raised border on its {edge} edge; alignment keys need the default borders")
+        if notch:
+            removals.append(_prism(edge, edge_coord, center, notch=True))
+        else:
+            additions.append(_prism(edge, edge_coord, center, notch=False))
+    facets = {}
+    for path, solid in solids.items():
+        if path != paths[2]:
+            solid = Manifold.batch_boolean([solid, *additions], OpType.Add)
+        for prism in removals:
+            solid = solid - prism
+        facets[path] = _solid_facets(path.name, solid, single_piece=path == stl_path)
+    for path, data in facets.items():
+        _write_stl(path, data)

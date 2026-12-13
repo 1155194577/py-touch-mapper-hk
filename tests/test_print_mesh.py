@@ -163,6 +163,23 @@ class PrintMeshTest(unittest.TestCase):
             finalize_stls(self.directory)
         self.assertFalse(self.full.exists())
 
+    def test_reconstructs_bordered_blender_relief_with_open_shell(self):
+        base = Manifold.cube((20, 30, 0.6))
+        north = Manifold.cube((20, 1.2, 2.2)).translate((0, 28.8, 0.59))
+        east = Manifold.cube((1.2, 30, 2.2)).translate((18.8, 0, 0.59))
+        cap = Manifold.cube((3.6, 3.6, 3.9 - 2.178)).translate((16.4, 26.4, 2.768))
+        roof = Manifold.cube((10, 10, 2.9)).translate((2, 2, 0.59))
+        raw_stl(self.rest, base, north, east, cap, roof)
+        data = self.rest.read_bytes()
+        self.rest.write_bytes(data[:80] + struct.pack("<I", 59) + data[84:-50])
+        raw_stl(self.ways)
+        with self.assertRaisesRegex(ValueError, "open or invalid surface"):
+            _load_shells(self.rest, repair=True)
+        finalize_stls(self.directory, blender_relief=True, has_borders=True)
+        full, = _load_shells(self.full)
+        self.assertEqual(full.bounding_box()[:3], (0, 0, 0))
+        self.assertGreater(full.slice(3).area(), 100)
+
     def test_closes_small_seam_in_building_wall(self):
         base = Manifold.cube((20, 30, 0.6))
         building = Manifold.cube((3, 4, 2)).translate((2, 2, 0.59))
