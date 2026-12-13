@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { COLORS } from './model';
 import { makeSolid } from './export';
+import { brailleLayout } from './braille';
 
 function PocketBase({project,onSelect}) {
   const [geometry,setGeometry]=useState(null);
@@ -31,10 +32,15 @@ function Imported({object,projectId}) {
   }).catch(()=>{});return()=>{active=false;g?.dispose();};},[object.asset,object.width,object.depth,object.height,projectId]);
   return geometry?<mesh geometry={geometry}><meshStandardMaterial color={COLORS.imported} roughness={0.82}/></mesh>:null;
 }
+function Outline({o,color}) {
+  const geometry=useMemo(()=>{const s=new THREE.Shape(o.points.map(p=>new THREE.Vector2(...p)));return new THREE.ExtrudeGeometry(s,{depth:o.height,bevelEnabled:false});},[o.points,o.height]);
+  useEffect(()=>()=>geometry.dispose(),[geometry]);
+  return <mesh geometry={geometry} castShadow receiveShadow><meshStandardMaterial color={color}/></mesh>;
+}
 function ObjectMesh({o,base,selected,onSelect,onHover,projectId,showLabels,labelPortal}) {
   const color=selected?'#1b806b':COLORS[o.kind];
   return <group position={[o.x,o.y,base]} rotation={[0,0,o.rotation*Math.PI/180]} onPointerEnter={e=>{e.stopPropagation();onHover?.(o.id);}} onClick={e=>{e.stopPropagation();onSelect(o.id);}}>
-    {o.kind==='nfc'?<>
+    {o.kind==='braille'?<group>{brailleLayout(o.brailleText,o.jyutping||'').dots.map(([x,y],i)=><mesh key={i} position={[x,y,0]} scale={[1,1,0.7/0.75]} castShadow><sphereGeometry args={[0.75,16,12]}/><meshStandardMaterial color={color}/></mesh>)}</group>:o.kind==='outline'?<Outline o={o} color={color}/>:o.kind==='nfc'?<>
       <mesh position={[0,0,0.13]}><ringGeometry args={[o.width/2-0.7,o.width/2,64]}/><meshStandardMaterial color={color} side={THREE.DoubleSide}/></mesh>
       <mesh position={[0,0,0.08]}><circleGeometry args={[o.width/2-0.8,64]}/><meshStandardMaterial color={color} transparent opacity={o.embedded?0.12:0.4} side={THREE.DoubleSide}/></mesh>
       <Html portal={labelPortal} center position={[0,0,0.5]} pointerEvents="none"><span className="nfc-symbol">N</span></Html>
@@ -47,7 +53,7 @@ function ObjectMesh({o,base,selected,onSelect,onHover,projectId,showLabels,label
     {showLabels && o.kind!=='path' && <Html portal={labelPortal} center position={[0,0,(o.kind==='nfc'?1:o.height)+3]} pointerEvents="none"><div className={`map-label ${selected?'selected':''}`}>{o.name}</div></Html>}
   </group>;
 }
-function World({project,selected,onSelect,onHover,projectId,showLabels,topView,resetKey,labelPortal}) {
+function World({project,selected,onSelect,onHover,projectId,showLabels,topView,resetKey,labelPortal,simple=false}) {
   const controls=useRef(),ground=useRef(),{size}=useThree();const {width:w,depth:d,base}=project;
   const lowerTarget=useMemo(()=>{const target=new THREE.Object3D();target.position.set(w/2,d/2,0);return target;},[w,d]);
   useFrame(({camera})=>{
@@ -80,8 +86,8 @@ function World({project,selected,onSelect,onHover,projectId,showLabels,topView,r
       <gridHelper args={[600,60,'#c9cec7','#dce0d9']} rotation={[Math.PI/2,0,0]} position={[w/2,d/2,-0.4]}/></group>
       {project.objects.map(o=><ObjectMesh key={o.id} o={o} base={base} selected={selected===o.id} onSelect={onSelect} onHover={onHover} projectId={projectId} showLabels={showLabels} labelPortal={labelPortal}/>)}
       <Html portal={labelPortal} position={[w+12,d-4,base]} center><div className="north-arrow">↑<small>N</small></div></Html>
-      <Line points={[[0,-12,0],[w,-12,0]]} color="#8c958c" lineWidth={1}/><Html portal={labelPortal} position={[w/2,-14,0]} center><div className="dimension">{w} mm</div></Html>
-      <Line points={[[-12,0,0],[-12,d,0]]} color="#8c958c" lineWidth={1}/><Html portal={labelPortal} position={[-16,d/2,0]} center><div className="dimension">{d} mm</div></Html>
+      {!simple&&<><Line points={[[0,-12,0],[w,-12,0]]} color="#8c958c" lineWidth={1}/><Html portal={labelPortal} position={[w/2,-14,0]} center><div className="dimension">{w} mm</div></Html>
+      <Line points={[[-12,0,0],[-12,d,0]]} color="#8c958c" lineWidth={1}/><Html portal={labelPortal} position={[-16,d/2,0]} center><div className="dimension">{d} mm</div></Html></>}
     </group>
     <OrbitControls ref={controls} makeDefault enableRotate={!topView} minDistance={70} maxDistance={800} maxPolarAngle={Math.PI-0.02}/>
   </>;

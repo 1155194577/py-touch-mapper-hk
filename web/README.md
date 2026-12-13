@@ -4,6 +4,44 @@ A Material UI / React / Three.js editor for collaborative tactile-map prototypes
 The Python CLI is unchanged. Import its STL into the editor to add electronics
 features, or start from the illustrative (not geographically surveyed) campus.
 
+## Simple mode
+
+The editor opens in three steps; Advanced editor keeps the same shared project.
+
+1. Search a Hong Kong address (Nominatim) and import nearby OpenStreetMap building
+   footprints/paths (Overpass, with a small bounded OSM API fallback during outages), upload a PNG/JPEG floor plan, use the sample or
+   start blank. Images are references: trace the walls/paths that should print.
+   Backup imports warn that crossing paths may be missing; this guidance stays
+   with the map attribution and exported plan so it survives sharing/reloading.
+2. Click talking spots, write Cantonese and optional English, and copy each
+   automatically hosted NFC page URL. Pins and dimensions stay in Advanced mode.
+3. Test audio, inspect the 3D preview and download the map, NFC covers, and tag
+   URLs with audio text. Write URLs with a separate NFC-writing app.
+
+Choose Braille, enter Traditional Chinese/plain text, review its Jyutping reading,
+then click a clear map area. Chinese uses CanCLID's `to-jyutping` dictionary (MIT)
+and the [Hong Kong Cantonese Braille tables](https://en.wikipedia.org/wiki/Cantonese_Braille),
+including checked-tone signs. Correct names/polyphones with the Jyutping override.
+Unsupported characters block generation rather than silently disappearing.
+English uses uncontracted letter-by-letter Braille.
+
+Preview and STL share six-dot geometry: 1.5 mm diameter, 2.5 mm dot pitch,
+6 mm cell advance, 10 mm line advance and 0.7 mm domes. Labels wrap at 24 cells;
+overlapping raised features and overhanging labels block printing. Check readings
+and print tolerances with a Cantonese Braille reader before production.
+
+### Hosted NFC audio pages
+
+Each NFC spot automatically gets its own random 96-bit `/n/<token>` URL, stable
+across edits and deployments. Public pages contain only the map title, spot name,
+bilingual descriptions and timestamp — never the edit URL, assets or other spots.
+Edits update pages; deleting a spot retires its URL with HTTP 404.
+
+Mobile pages have explicit Cantonese/English play and stop buttons, screen-reader
+status and readable transcripts. Audio uses installed device speech voices, not
+hosted MP3 recordings. Missing Cantonese voices show guidance instead of
+substituting Mandarin. Opening requires internet; playback needs a user gesture.
+
 ## Run
 
 Node.js 24 is supported. No pre-commit hooks are configured in this repository.
@@ -27,7 +65,7 @@ CLOUDFLARE_API_TOKEN=… npm run deploy
 ```
 
 The token needs Workers Scripts, Workers Durable Objects and account access.
-Wrangler creates the `MapProject` SQLite Durable Object class via migration `v1`.
+Wrangler creates `MapProject` via migration `v1` and `AudioPage` via additive migration `v2`.
 Static assets and the collaboration API share one origin. State and STL uploads
 persist in Durable Object storage across deployments; do not delete the binding.
 The deployment is independent of a Devin session or a local dev server.
@@ -81,6 +119,6 @@ the shared project, so retain original STL files for moving between projects.
 
 Prototype tag fit, covers, NFC read range, wire routing and capacitive response
 before a production run. Test tactile symbols and spacing with blind users. This
-tool does not generate Braille, certify accessibility or verify navigation routes.
+tool generates Braille but does not certify accessibility or verify navigation routes.
 
 AGPL-3.0-only, as in the parent repository.
