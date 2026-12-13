@@ -7,11 +7,13 @@ export async function places(request,url,env) {
       const query=(url.searchParams.get('q')||'').trim();if(query.length<2||query.length>200)throw Error('Enter an address or place name.');
       const upstream=new URL('https://nominatim.openstreetmap.org/search');
       // Nominatim indexes Hong Kong places under China; countrycodes=hk
-      // incorrectly returns no matches. Bound the search geographically.
-      upstream.search=new URLSearchParams({q:query,format:'jsonv2',limit:'5',viewbox:'113.8,22.6,114.5,22.1',bounded:'1','accept-language':'zh-HK,en'});
+      // incorrectly returns no matches. Use the viewbox as a coarse bound,
+      // then retain only results whose administrative address is Hong Kong.
+      upstream.search=new URLSearchParams({q:query,format:'jsonv2',limit:'40',addressdetails:'1',viewbox:'113.8,22.6,114.5,22.1',bounded:'1','accept-language':'zh-HK,en'});
       const r=await fetch(upstream,{headers,signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error('Address search is busy. Try again or upload a floor plan.');
       const data=await r.json();
-      return Response.json(data.map(p=>({name:p.display_name,lat:Number(p.lat),lon:Number(p.lon)})));
+      const hongKong=data.filter(p=>p.address?.country_code==='hk'||Object.entries(p.address||{}).some(([key,value])=>/^ISO3166-2-lvl\d+$/.test(key)&&value==='CN-HK'));
+      return Response.json(hongKong.slice(0,5).map(p=>({name:p.display_name,lat:Number(p.lat),lon:Number(p.lon)})));
     }
     const lat=Number(url.searchParams.get('lat')),lon=Number(url.searchParams.get('lon'));
     if(!Number.isFinite(lat)||!Number.isFinite(lon)||lat<22.1||lat>22.6||lon<113.8||lon>114.5)throw Error('Choose a location in Hong Kong.');
