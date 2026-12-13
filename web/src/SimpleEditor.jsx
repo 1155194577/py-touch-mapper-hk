@@ -32,8 +32,10 @@ export default function SimpleEditor({project,id,status,send,error,setError,audi
   const choosePlace=async place=>{setWorking(true);try{
     const r=await fetch(`/api/map-data?lat=${place.lat}&lon=${place.lon}`),data=await r.json();if(!r.ok)throw Error(data.error);
     const mapped=mapObjects(data.elements,place.lat,place.lon);if(!mapped.objects.length)throw Error('No buildings or paths were found here. Choose another place or upload a floor plan.');
-    replace({title:place.name.slice(0,100),width:200,depth:160,base:3,objects:mapped.objects,backgroundAsset:null,attribution:OSM_ATTRIBUTION});
-    if(mapped.omitted)setNotice('Some small details were left out to keep the map readable. Check the layout before printing.');
+    // Keep backup coverage guidance with the map so collaborators and exported
+    // plans see it too, rather than only in a temporary import notification.
+    replace({title:place.name.slice(0,100),width:200,depth:160,base:3,objects:mapped.objects,backgroundAsset:null,attribution:[OSM_ATTRIBUTION,data.warning].filter(Boolean).join(' · ')});
+    const notices=[data.warning,mapped.omitted?'Some small details were left out to keep the map readable. Check the layout before printing.':''].filter(Boolean);if(notices.length)setNotice(notices.join(' '));
   }catch(e){setError(e.message);}finally{setWorking(false);}};
   const importImage=async file=>{
     if(!file)return;setWorking(true);

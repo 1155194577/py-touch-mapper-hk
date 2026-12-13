@@ -29,8 +29,8 @@ export async function places(request,url,env) {
       if(data.remark||!Array.isArray(data.elements))throw Error('Overpass incomplete');
       return Response.json({elements:data.elements});
     } catch {
-      // A small, fixed 300 m × 240 m OSM map request is sufficient when
-      // public Overpass servers are down. Resolve way nodes to the same shape.
+      // OSM map is a best-effort backup: it selects ways through nodes inside
+      // the box, so long crossing segments without a node inside can be absent.
       const bounds=[lon-dx,lat-dy,lon+dx,lat+dy].map(n=>n.toFixed(6)).join(',');
       const r=await fetch(`https://www.openstreetmap.org/api/0.6/map.json?bbox=${bounds}`,{headers,signal:AbortSignal.timeout(12000)});
       if(!r.ok)throw Error('Map data is busy. Try again or use a floor plan.');
@@ -38,7 +38,7 @@ export async function places(request,url,env) {
       if(!Array.isArray(data.elements))throw Error('Map data is incomplete. Try again or use a floor plan.');
       const nodes=new Map(data.elements.filter(e=>e.type==='node').map(n=>[n.id,{lat:n.lat,lon:n.lon}]));
       const elements=data.elements.filter(e=>e.type==='way'&&(e.tags?.building||e.tags?.highway)&&e.nodes?.every(id=>nodes.has(id))).map(way=>({...way,geometry:way.nodes.map(id=>nodes.get(id))}));
-      return Response.json({elements});
+      return Response.json({elements,warning:'Backup map: some paths crossing this area may be missing. Check against your floor plan and trace any missing paths before printing.'});
     }
   } catch(e){return Response.json({error:e.name==='TimeoutError'?'Map service timed out. Try again or upload a floor plan.':e.message},{status:502});}
 }

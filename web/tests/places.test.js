@@ -51,5 +51,6 @@ test('an Overpass outage falls back to a bounded OSM map and resolves complete w
   });
   const request=new Request('https://studio.test/api/map-data?lat=22.4262461&lon=114.2112753');
   const response=await places(request,new URL(request.url),{CREATION_LIMIT:{limit:async()=>({success:true})}});
-  assert.equal(response.status,200);const {elements}=await response.json();assert.equal(elements.length,1);assert.deepEqual(elements[0].geometry,[{lat:22.426,lon:114.211},{lat:22.427,lon:114.212},{lat:22.426,lon:114.211}]);
+  assert.equal(response.status,200);const {elements,warning}=await response.json();assert.equal(elements.length,1);assert.deepEqual(elements[0].geometry,[{lat:22.426,lon:114.211},{lat:22.427,lon:114.212},{lat:22.426,lon:114.211}]);
+  assert.match(warning,/paths crossing this area may be missing/);assert.match(warning,/trace any missing paths before printing/);
 });
