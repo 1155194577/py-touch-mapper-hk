@@ -2,6 +2,7 @@ import argparse
 import json
 import math
 import os
+import shutil
 import sys
 import tempfile
 from collections import Counter
@@ -288,13 +289,10 @@ def tile_maps(runtime: Runtime, args):
         raise ValueError(f"output directory already exists: {output}")
     if not output.parent.is_dir():
         raise ValueError(f"output parent directory does not exist: {output.parent}")
-    output.mkdir()
     source_args = argparse.Namespace(**vars(args), osm=None, center=None, width_cm=None, height_cm=None,
                                      marker=None, hide_marker=False, no_borders=False, hk_tactile_paving=False,
                                      hk_poi=False, hkstp_landmarks=False)
     source_args.out_dir = output / "whole-map"
-    generate(runtime, source_args)
-    tiling.cut_tiles(source_args.out_dir, output, cols, rows, dimensions_mm)
     entries = []
     for row, tile_row in enumerate(tiles):
         for col, tile_bounds in enumerate(tile_row):
@@ -313,7 +311,6 @@ def tile_maps(runtime: Runtime, args):
                 "keys": keys,
                 "notches": notches,
             })
-    (output / "assembly.md").write_text(assembly_guide(args.scale, cols, rows, entries), encoding="utf-8")
     manifest = {
         "outputDir": str(output),
         "bbox": list(bounds.values),
@@ -325,7 +322,15 @@ def tile_maps(runtime: Runtime, args):
         "tiles": entries,
         "attribution": ATTRIBUTION,
     }
-    (output / "tiles.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    output.mkdir()
+    try:
+        generate(runtime, source_args)
+        tiling.cut_tiles(source_args.out_dir, output, cols, rows, dimensions_mm)
+        (output / "assembly.md").write_text(assembly_guide(args.scale, cols, rows, entries), encoding="utf-8")
+        (output / "tiles.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    except (Exception, KeyboardInterrupt):
+        shutil.rmtree(output)
+        raise
     return manifest
 
 
