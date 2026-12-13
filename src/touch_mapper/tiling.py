@@ -65,7 +65,8 @@ def tile_name(row: int, col: int):
 def cut_tiles(source: Path, output: Path, cols, rows, dimensions):
     names = ("map.stl", "map-rest.stl", "map-ways.stl")
     solids = [Manifold.batch_boolean(_load_shells(source / name), OpType.Add) for name in names]
-    x0, y0, _, x1, y1, top = solids[1].bounding_box()
+    x0, y0, _, x1, y1, _ = solids[1].bounding_box()
+    top = max(solid.bounding_box()[5] for solid in solids if not solid.is_empty())
     width, height = dimensions
     solids = [solid.translate((-x0, -y0, 0)).scale((cols * width / (x1 - x0), rows * height / (y1 - y0), 1))
               for solid in solids]

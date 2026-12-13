@@ -76,6 +76,26 @@ class SplitBoundsTest(unittest.TestCase):
         self.assertEqual(tiles[-1][-1].east, bounds.east)
 
 
+class CutTilesTest(unittest.TestCase):
+    def test_preserves_tall_road_relief(self):
+        with tempfile.TemporaryDirectory() as name:
+            source = Path(name)
+            base = framed_tile()
+            road = Manifold.cube((10, 2, 8)).translate((WIDTH_MM / 2 - 5, 10, 0.6))
+            write_tile(source / "map.stl", base + road)
+            write_tile(source / "map-rest.stl", base)
+            _write_stl(source / "map-ways.stl", _solid_facets("map-ways.stl", road))
+
+            tiling.cut_tiles(source, source, 2, 1, (WIDTH_MM / 2, HEIGHT_MM))
+
+            for col in (1, 2):
+                for part in ("map.stl", "map-ways.stl"):
+                    with self.subTest(col=col, part=part):
+                        tile = load(source / f"tile-r1c{col}" / part)
+                        height = load(source / part).bounding_box()[5] + tiling.KEYED_BASE_MM
+                        self.assertAlmostEqual(tile.bounding_box()[5], height, places=5)
+
+
 class ApplyTabsTest(unittest.TestCase):
     def test_keys_and_notches_change_the_solid(self):
         with tempfile.TemporaryDirectory() as name:
