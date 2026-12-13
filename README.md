@@ -85,9 +85,9 @@ if the server rejects the request. For API use you can set
 ### Large areas as assembled tiles
 
 A city district does not fit one print. The optional `tile` command splits a
-bounding box into an evenly sized grid and generates one standard map per
-tile, all at the same scale, then machines small alignment keys into the
-raised border frame of each tile: keys protrude from the north and east
+bounding box into an evenly sized grid and cuts one continuous map into
+printable tiles. It adds small alignment keys below the tactile features:
+keys protrude from the north and east
 interior edges, matching notches are cut into the south and west interior
 edges. Butted together on a backing board, the keys register neighbouring
 tiles. The command writes an `assembly.md` guide and a `tiles.json` manifest
@@ -95,11 +95,14 @@ beside one sub-directory per tile.
 
 ```sh
 touch-mapper tile --bbox 114.16 22.27 114.20 22.31 --tiles 2x2 \
-  --scale 2100 -o kowloon-grid
+  --scale 5000 -o kowloon-grid
 ```
 
-The keys mount on the raised border frame in both the combined STL and
-the split STLs for multi-material printing. Tiles are named
+The keys are present in both the combined STL and the split STLs for
+multi-material printing. The original map and its companion files are
+in `whole-map/`; print the STLs in the individual tile directories.
+The complete map must fit the converter's 99.9 cm limit on each axis.
+Tiles are named
 `tile-rROWcCOL`, with rows numbered from the north (top) row and columns from
 the west. Map features are trimmed at tile edges and continue on the
 adjoining tile, so read across the joints.

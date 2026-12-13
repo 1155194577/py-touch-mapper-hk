@@ -168,7 +168,7 @@ if __name__ == "__main__":
 
 
 class TileMapsTest(unittest.TestCase):
-    def test_grid_runs_generate_per_tile_and_adds_tabs(self):
+    def test_grid_generates_once_and_cuts_shared_road_and_building(self):
         import argparse
         import json
         from unittest.mock import patch
@@ -176,34 +176,44 @@ class TileMapsTest(unittest.TestCase):
         from touch_mapper import cli
 
         args = argparse.Namespace(
-            bbox=list(BASE), tiles=(2, 2), scale=2100, out_dir=Path("grid"),
+            bbox=list(BASE), tiles=(2, 2), scale=3100, out_dir=Path("grid"),
             content_mode="normal", road_density=None, building_height_mm=None,
             road_height_mm=None, path_height_mm=None, railway_height_mm=None,
         )
         with tempfile.TemporaryDirectory() as name:
             args.out_dir = Path(name) / "grid"
-            with patch.object(cli, "generate") as fake, patch.object(cli.tiling, "apply_tabs") as tabs:
-                fake.return_value = {}
+            def render(runtime, source_args):
+                source = source_args.out_dir
+                source.mkdir()
+                width, height = (cm * 10 for cm in Bounds(*BASE).print_dimensions(args.scale))
+                plate = Manifold.cube((width, height, 0.6))
+                building = Manifold.cube((8, 8, 3)).translate((width / 2 - 4, height / 2 - 4, 0.6))
+                road = Manifold.cube((width, 2, 1)).translate((0, height / 3, 0.6))
+                write_tile(source / "map.stl", plate + building + road)
+                write_tile(source / "map-rest.stl", plate + building)
+                _write_stl(source / "map-ways.stl", _solid_facets("map-ways.stl", road))
+
+            with patch.object(cli, "generate", side_effect=render) as fake:
                 manifest = cli.tile_maps(object(), args)
-            self.assertEqual(fake.call_count, 4)
-            self.assertEqual(tabs.call_count, 4)
-            names = sorted(call.args[1].out_dir.name for call in fake.call_args_list)
-            self.assertEqual(names, ["tile-r1c1", "tile-r1c2", "tile-r2c1", "tile-r2c2"])
-            self.assertEqual(sorted(p.name for p in args.out_dir.iterdir()), ["assembly.md", "tiles.json"])
-            # The north-west tile has a key on its east and a notch on its south...
-            tabs.assert_any_call(
-                args.out_dir / "tile-r1c1" / "map.stl",
-                north=False, east=True, south=True, west=False,
-                dimensions=(manifest["tileWidthMm"], manifest["tileHeightMm"]),
-            )
-            # ...and the south-east tile the mirror image.
-            tabs.assert_any_call(
-                args.out_dir / "tile-r2c2" / "map.stl",
-                north=True, east=False, south=False, west=True,
-                dimensions=(manifest["tileWidthMm"], manifest["tileHeightMm"]),
-            )
+            fake.assert_called_once()
+            self.assertEqual(fake.call_args.args[1].bbox, list(BASE))
+            self.assertEqual(fake.call_args.args[1].out_dir.name, "whole-map")
             self.assertEqual(manifest["grid"], {"cols": 2, "rows": 2})
             self.assertEqual(len(manifest["tiles"]), 4)
+            self.assertEqual(manifest["tiles"][0]["keys"], ["east"])
+            self.assertEqual(manifest["tiles"][0]["notches"], ["south"])
+            self.assertEqual(manifest["tiles"][-1]["keys"], ["north"])
+            self.assertEqual(manifest["tiles"][-1]["notches"], ["west"])
             recorded = json.loads((args.out_dir / "tiles.json").read_text())
             self.assertEqual([t["name"] for t in recorded["tiles"]], manifest and
                              [t["name"] for t in manifest["tiles"]])
+            width, height = manifest["tileWidthMm"], manifest["tileHeightMm"]
+            sw, se = (args.out_dir / f"tile-r2c{col}" for col in (1, 2))
+            for part, z in (("map-ways.stl", 3.5), ("map-rest.stl", 5)):
+                left, right = (load(tile / part).slice(z) for tile in (sw, se))
+                delta = 0.01
+                edge = tiling.CrossSection.square((delta, height))
+                left = (left ^ edge.translate((width - delta, 0))).translate((-width + delta, 0))
+                right ^= edge
+                self.assertGreater(left.area(), 0.01)
+                self.assertLess((left - right).area() + (right - left).area(), 0.0001)

@@ -135,7 +135,7 @@ def stage_input(args, osm: Path):
     return read_bounds(osm)
 
 
-def generate(runtime: Runtime, args, *, print_dimensions=None):
+def generate(runtime: Runtime, args):
     output = args.out_dir.absolute()
     if output.exists() or output.is_symlink():
         raise ValueError(f"output directory already exists: {output}")
@@ -146,7 +146,7 @@ def generate(runtime: Runtime, args, *, print_dimensions=None):
         work = Path(workspace)
         osm = work / "map.osm"
         bounds = stage_input(args, osm)
-        dimensions = print_dimensions if print_dimensions is not None else bounds.print_dimensions(args.scale)
+        dimensions = bounds.print_dimensions(args.scale)
         check_dimensions(dimensions)
         marker_point = None if args.hide_marker else args.marker or args.center
         marker = json.dumps(bounds.marker(*marker_point, args.scale)) if marker_point else None
@@ -281,42 +281,30 @@ def tile_maps(runtime: Runtime, args):
     dimensions = round(width * 100 / (args.scale * cols), 2), round(height * 100 / (args.scale * rows), 2)
     check_dimensions(dimensions)
     dimensions_mm = tuple(cm * 10 for cm in dimensions)
+    if max(bounds.print_dimensions(args.scale)) > 99.9:
+        raise ValueError("the complete map must fit the converter's 99.9 cm limit; adjust the area or scale")
     output = args.out_dir.absolute()
     if output.exists() or output.is_symlink():
         raise ValueError(f"output directory already exists: {output}")
     if not output.parent.is_dir():
         raise ValueError(f"output parent directory does not exist: {output.parent}")
     output.mkdir()
+    source_args = argparse.Namespace(**vars(args), osm=None, center=None, width_cm=None, height_cm=None,
+                                     marker=None, hide_marker=False, no_borders=False, hk_tactile_paving=False,
+                                     hk_poi=False, hkstp_landmarks=False)
+    source_args.out_dir = output / "whole-map"
+    generate(runtime, source_args)
+    tiling.cut_tiles(source_args.out_dir, output, cols, rows, dimensions_mm)
     entries = []
     for row, tile_row in enumerate(tiles):
         for col, tile_bounds in enumerate(tile_row):
             name = tiling.tile_name(row, col)
-            print(f"Generating {name}", file=sys.stderr, flush=True)
-            tile_args = argparse.Namespace(**vars(args))
-            tile_args.bbox = list(tile_bounds.values)
-            tile_args.out_dir = output / name
-            tile_args.osm = None
-            tile_args.center = None
-            tile_args.width_cm = None
-            tile_args.height_cm = None
-            tile_args.marker = None
-            tile_args.hide_marker = False
-            tile_args.no_borders = False
-            tile_args.hk_tactile_paving = False
-            tile_args.hk_poi = False
-            tile_args.hkstp_landmarks = False
-            generate(runtime, tile_args, print_dimensions=dimensions)
             keys = [edge for edge, has in (
                 ("north", row > 0), ("east", col < cols - 1),
             ) if has]
             notches = [edge for edge, has in (
                 ("south", row < rows - 1), ("west", col > 0),
             ) if has]
-            tiling.apply_tabs(
-                tile_args.out_dir / "map.stl",
-                north=row > 0, east=col < cols - 1, south=row < rows - 1, west=col > 0,
-                dimensions=dimensions_mm,
-            )
             entries.append({
                 "name": name,
                 "row": row,
@@ -333,6 +321,7 @@ def tile_maps(runtime: Runtime, args):
         "scale": args.scale,
         "tileWidthMm": dimensions_mm[0],
         "tileHeightMm": dimensions_mm[1],
+        "wholeMap": "whole-map",
         "tiles": entries,
         "attribution": ATTRIBUTION,
     }
@@ -366,9 +355,9 @@ def assembly_guide(scale: int, cols: int, rows: int, entries):
         "   fits the notch on the matching south or west edge of its neighbour.",
         "3. Glue the assembled grid to a backing board, keeping the edges tight.",
         "",
-        "Map features are trimmed at tile edges and continue on the adjoining",
-        "tile; read across the joints. Streets and buildings cut by a seam are",
-        "split between two tiles by design.",
+        "Map features are cut from one shared map and continue across the joints.",
+        "Use the STLs in each tile directory for printing; the full map and its",
+        "description are in whole-map/.",
         "",
     ]
     return "\n".join(lines)

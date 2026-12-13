@@ -1,11 +1,7 @@
 """Split a map into adjoining tiles with alignment keys for assembly.
 
-Every tile is a normal ``generate`` run on a sub-bounds at the same scale.
-Afterwards small keys (north and east interior edges) and matching notches
-(south and west interior edges) are machined into the raised border frame of
-each tile's printable STLs, so neighbours register when the tiles are butted
-together on a backing board. The keys live inside the border band the pinned
-converter draws around every map.
+Tile STLs are cut from a single printable map. Keys and matching notches
+join the tiles below the continuous map relief.
 """
 
 import math
@@ -27,8 +23,9 @@ KEY_LENGTH_MM = 6.0  # key span along the edge
 KEY_LEAD_MM = 0.6  # chamfer on the key tip for easier insertion
 CLEARANCE_MM = 0.2  # notches are larger than keys by this much per side
 KEY_BOTTOM_MM = BASE_HEIGHT_MM + 0.25
-KEY_TOP_MM = 2.2  # pinned frame top is 2.79 mm above the build plane
+KEY_TOP_MM = 2.2
 KEY_JOIN_MM = 0.05
+KEYED_BASE_MM = 2.6
 
 
 def _mercator_lat(y):
@@ -63,6 +60,29 @@ def split_bounds(bounds: Bounds, cols: int, rows: int):
 def tile_name(row: int, col: int):
     """Directory name for the tile at ``row`` (0 = north) and ``col`` (0 = west)."""
     return f"tile-r{row + 1}c{col + 1}"
+
+
+def cut_tiles(source: Path, output: Path, cols, rows, dimensions):
+    names = ("map.stl", "map-rest.stl", "map-ways.stl")
+    solids = [Manifold.batch_boolean(_load_shells(source / name), OpType.Add) for name in names]
+    x0, y0, _, x1, y1, top = solids[1].bounding_box()
+    width, height = dimensions
+    solids = [solid.translate((-x0, -y0, 0)).scale((cols * width / (x1 - x0), rows * height / (y1 - y0), 1))
+              for solid in solids]
+    foundation = Manifold.cube((width, height, KEYED_BASE_MM))
+    for row in range(rows):
+        for col in range(cols):
+            x, y = col * width, (rows - 1 - row) * height
+            cutter = Manifold.cube((width, height, top + 2)).translate((x, y, -1))
+            directory = output / tile_name(row, col)
+            directory.mkdir()
+            for i, (name, solid) in enumerate(zip(names, solids)):
+                part = (solid ^ cutter).translate((-x, -y, KEYED_BASE_MM))
+                if i != 2:
+                    part += foundation
+                _write_stl(directory / name, _solid_facets(name, part, single_piece=i == 0))
+            apply_tabs(directory / names[0], north=row > 0, east=col < cols - 1,
+                       south=row < rows - 1, west=col > 0)
 
 
 def _prism(edge, edge_coord, center, *, notch):
