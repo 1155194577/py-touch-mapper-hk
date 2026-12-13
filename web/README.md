@@ -9,7 +9,7 @@ features, or start from the illustrative (not geographically surveyed) campus.
 The editor opens in three steps; Advanced editor keeps the same shared project.
 
 1. Search a Hong Kong address (Nominatim) and import nearby OpenStreetMap building
-   footprints/paths (Overpass), upload a PNG/JPEG floor plan, use the sample or
+   footprints/paths (Overpass, with a small bounded OSM API fallback during outages), upload a PNG/JPEG floor plan, use the sample or
    start blank. Images are references: trace the walls/paths that should print.
 2. Click talking spots, write Cantonese and optional English, and copy each
    automatically hosted NFC page URL. Pins and dimensions stay in Advanced mode.

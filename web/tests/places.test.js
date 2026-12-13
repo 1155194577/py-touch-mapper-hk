@@ -36,8 +36,20 @@ test('map imports use the app-friendly Overpass instance and preserve geometry',
   assert.equal(response.status,200);assert.deepEqual(await response.json(),{elements});
 });
 test('Overpass partial/error responses are not presented as a successful empty map',async t=>{
-  t.mock.method(globalThis,'fetch',async()=>Response.json({remark:'runtime error: Query timed out',elements:[]}));
+  t.mock.method(globalThis,'fetch',async url=>String(url).includes('overpass.')?Response.json({remark:'runtime error: Query timed out',elements:[]}):new Response('Unavailable',{status:503}));
   const request=new Request('https://studio.test/api/map-data?lat=22.4262461&lon=114.2112753');
   const response=await places(request,new URL(request.url),{CREATION_LIMIT:{limit:async()=>({success:true})}});
-  assert.equal(response.status,502);assert.match((await response.json()).error,/incomplete/);
+  assert.equal(response.status,502);assert.match((await response.json()).error,/busy/);
+});
+test('an Overpass outage falls back to a bounded OSM map and resolves complete ways',async t=>{
+  t.mock.method(globalThis,'fetch',async url=>{
+    if(String(url).includes('overpass.'))throw new DOMException('Timed out','TimeoutError');
+    const target=new URL(url);assert.equal(target.origin,'https://www.openstreetmap.org');assert.equal(target.pathname,'/api/0.6/map.json');
+    const [west,south,east,north]=target.searchParams.get('bbox').split(',').map(Number);
+    assert.ok(east-west<0.003&&north-south<0.003);assert.ok(west<114.2112753&&east>114.2112753);
+    return Response.json({elements:[{type:'node',id:1,lat:22.426,lon:114.211},{type:'node',id:2,lat:22.427,lon:114.212},{type:'way',id:3,tags:{building:'yes'},nodes:[1,2,1]},{type:'way',id:4,tags:{building:'yes'},nodes:[999]}]});
+  });
+  const request=new Request('https://studio.test/api/map-data?lat=22.4262461&lon=114.2112753');
+  const response=await places(request,new URL(request.url),{CREATION_LIMIT:{limit:async()=>({success:true})}});
+  assert.equal(response.status,200);const {elements}=await response.json();assert.equal(elements.length,1);assert.deepEqual(elements[0].geometry,[{lat:22.426,lon:114.211},{lat:22.427,lon:114.212},{lat:22.426,lon:114.211}]);
 });
